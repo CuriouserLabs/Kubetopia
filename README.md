@@ -20,6 +20,9 @@ but the game is fully playable signed-out, with progress saved to `localStorage`
   parsed and validated like the API server does (integer `replicas`, selector/label invariants).
 - 🏗️ **A 3D town that reacts** — pods appear as crates on node-buildings, traffic flies from the
   gateway to healthy pods, and buildings catch fire when a node goes `NotReady`.
+- 📐 **…or the Blueprint** — the same cluster as a live architecture diagram: control plane,
+  nodes, pods, Services and their wiring. Every command you type is drawn travelling through the
+  api-server, and hovering any object shows what `kubectl describe` would say.
 - 🎯 **Objectives are predicates, not scripts** — a mission advances only when the cluster
   genuinely reaches a healthy state, so "fix it" can't be faked by typing a magic command.
 - ⭐ **Scoring & progression** — points per objective plus a speed bonus (1–3 stars); missions
@@ -53,20 +56,47 @@ Each mission opens with a short story told by portrait characters (Mayor Beatrix
 retired SRE, Dr. Iris, the Cloud Queen…), reveals objectives one at a time, and fires scripted
 incidents mid-run — a node dies, marketing ships a bad deploy, the storm arrives.
 
+## Two ways to see the cluster
+
+The toggle in the HUD (or `view blueprint` / `view village` in the console) switches between two
+views of the **same** simulated cluster. Switching never touches the simulation, the mission clock
+keeps running, and your choice is remembered.
+
+- **The village** is the cartoon 3D town: buildings are nodes, crates are pods, fire means trouble.
+- **The Blueprint** is Elowen's architecture diagram, for players who prefer the technical picture:
+  - the **control plane** (etcd, api-server, controller-manager, scheduler) with its scheduling
+    queue, the **registry**, your **kubectl** console, **Deployments**, **ConfigMaps & Secrets**;
+  - **Services** wired to the pods they select (teal = serving, red = wrong `targetPort`,
+    `∅` = the selector matches nothing) and **worker nodes** with CPU/memory requests and their pods,
+    each a hexagon coloured by phase;
+  - **your commands animate**: a read travels to etcd and back, a write lands in etcd and then the
+    cluster visibly reacts (controller pulses, scheduler beams, rollouts sweeping across pods), and a
+    request the api-server refuses bounces back red. The kubectl card traces each hop and lights
+    one only when the cluster's own events prove it happened;
+  - **hover, tap or Tab** to any pod, node, Service, Deployment or ConfigMap/Secret for a live card
+    with what `kubectl describe` would show (hovering a Deployment or Service also spotlights its
+    pods). A collapsible **legend** explains the colours and wires.
+
+Both views follow one rule: they show only what `kubectl` would show you. The Blueprint never
+reveals a hidden failure before the console could, so it's a different lens on each puzzle, not a
+spoiler.
+
 ## Tech stack
 
 | Layer | Choice |
 |---|---|
 | Framework | Next.js (App Router) + TypeScript |
 | 3D | Three.js via react-three-fiber / drei |
+| Diagram | Hand-built SVG + CSS animations (no charting library) |
 | State | Zustand |
 | Auth | Firebase Authentication (Google sign-in, optional) |
 | Database | Cloud Firestore (progress sync for signed-in players) |
 | Hosting | Firebase App Hosting |
 
 The entire cluster simulation runs **client-side** — there is no backend to the game itself.
-The landing, campaign and mission pages are statically generated; the WebGL scene is loaded as a
-`dynamic(..., { ssr: false })` island so the game never blocks rendering.
+The landing, campaign and mission pages are statically generated; the WebGL scene and the Blueprint
+are each loaded as a `dynamic(..., { ssr: false })` island so the game never blocks rendering, and
+three.js is only downloaded once the village is actually shown.
 
 ## Getting started
 
@@ -89,7 +119,7 @@ game saves live in a `kubetopia/{uid}` collection.
 | `npm run build` | Production build (all mission pages statically generated) |
 | `npm run start` | Serve the production build |
 | `npm run lint` | ESLint |
-| `npm test` | Mission completability suite: plays every mission headlessly, at both prompt and worst-case timing |
+| `npm test` | Mission completability suite (plays every mission headlessly, at both prompt and worst-case timing), then the Blueprint suites: layout invariants at every width, what the diagram may show, and command/event animation planning against the real simulator |
 | `npx tsx scripts/generate-brand-assets.tsx` | Regenerate the icons and social share card in `public/` |
 
 ## How the simulation works
@@ -150,6 +180,12 @@ src/
 │   │   ├── engine.ts             #   tick()-based control loop: reconcile, schedule, evict
 │   │   ├── kubectl.ts            #   forgiving kubectl parser returning terminal output
 │   │   └── manifest.ts           #   YAML apply/edit with API-server-style validation
+│   ├── diagram/                  # THE BLUEPRINT'S BRAIN — pure, unit-tested
+│   │   ├── model.ts              #   cluster → plain view model (only what kubectl would show)
+│   │   ├── layout.ts             #   view model + width → where every panel, pod and wire goes
+│   │   ├── activity.ts           #   commands & events → animations and the kubectl trace
+│   │   ├── inspect.ts            #   hover cards, field for field with kubectl describe
+│   │   └── palette.ts geometry.ts #   shared phase colours (village too), SVG path helpers
 │   ├── levels/                   # THE CONTENT — each mission is data + objective predicates
 │   │   ├── types.ts helpers.ts index.ts   # index.ts also defines the campaign tracks
 │   │   ├── level1..7.ts           #   city campaign (CKA-style)
@@ -158,6 +194,7 @@ src/
 │
 ├── store/
 │   ├── gameStore.ts              # owns the cluster, runs the tick loop, evaluates objectives
+│   ├── viewStore.ts              # village ⇄ Blueprint choice and legend state (remembered)
 │   └── authStore.ts
 │
 └── components/
@@ -166,7 +203,12 @@ src/
     │   ├── NodeBuilding.tsx      #   a node as a building; pods as crates; fire when down
     │   ├── Traffic.tsx           #   request-packets flying gateway→healthy pods
     │   └── Scenery.tsx Townsfolk.tsx
-    ├── ui/                       # HUD, ObjectivesPanel, Terminal, YamlEditor, modals, toasts
+    ├── diagram/                  # the Blueprint: one SVG scene of memoised chips
+    │   ├── BlueprintScene.tsx    #   composes it; sizes it to the scene below the HUD
+    │   ├── ControlPlane NodeCard PodChip ServiceLane Panels Wires
+    │   ├── Effects.tsx useBlueprintActivity.ts   # command/event animations
+    │   └── Inspector.tsx Legend.tsx              # hover/focus cards, legend
+    ├── ui/                       # HUD (with the view toggle), ObjectivesPanel, Terminal, YamlEditor, modals, toasts
     ├── game/GameView.tsx         # composes scene + sidebar, owns the 1s tick interval
     └── MissionGrid.tsx           # mission grid with unlock state and stars
 ```

@@ -283,13 +283,17 @@ export function recoverNode(cluster: Cluster, nodeName: string) {
 /* The control loop                                                    */
 /* ------------------------------------------------------------------ */
 
-const CREATE_TICKS = 2; // ContainerCreating duration
-const READY_DELAY = 2; // Running -> ready (readiness probe)
-const CRASH_AFTER = 3; // crashing containers run this long before dying
-const TERMINATION_TICKS = 3;
-const UNKNOWN_AFTER = 4; // pod on a dead node goes Unknown after this
-const EVICT_AFTER = 45; // pods on a dead node are force-deleted after this
-const IMAGE_RETRY = 6; // ImagePullBackOff retry cadence
+// Exported read-only so views can show countdowns (e.g. "eviction in 33s");
+// the engine is the single source of these timings.
+export const CREATE_TICKS = 2; // ContainerCreating duration
+export const READY_DELAY = 2; // Running -> ready (readiness probe)
+export const CRASH_AFTER = 3; // crashing containers run this long before dying
+export const TERMINATION_TICKS = 3;
+export const UNKNOWN_AFTER = 4; // pod on a dead node goes Unknown after this
+export const EVICT_AFTER = 45; // pods on a dead node are force-deleted after this
+export const IMAGE_RETRY = 6; // ImagePullBackOff retry cadence
+/** Ticks a pod sits Pending before the scheduler reports FailedScheduling. */
+export const FAILED_SCHEDULING_AFTER = 3;
 
 function schedulable(cluster: Cluster, pod: K8sPod, node: K8sNode): boolean {
   if (node.status !== "Ready" || node.cordoned) return false;
@@ -375,7 +379,7 @@ export function tick(cluster: Cluster) {
       pod.phase = "ContainerCreating";
       pod.phaseTicks = 0;
       addEvent(cluster, "Normal", `pod/${pod.name}`, `Scheduled onto ${pod.nodeName}`);
-    } else if (pod.phaseTicks === 3) {
+    } else if (pod.phaseTicks === FAILED_SCHEDULING_AFTER) {
       addEvent(
         cluster,
         "Warning",

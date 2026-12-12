@@ -4,6 +4,7 @@ import Link from "next/link";
 import { missionNumber, trackOf } from "@/lib/levels";
 import { useGameStore } from "@/store/gameStore";
 import AuthButton from "./AuthButton";
+import ViewToggle from "./ViewToggle";
 
 function happinessFace(h: number): string {
   if (h >= 80) return "😄";
@@ -38,6 +39,7 @@ export default function HUD() {
         <span className="hud__level-num">Mission {missionNumber(level)}</span>
         <span className="hud__level-name">{level.name}</span>
       </div>
+      <ViewToggle />
       <div className="hud__stats">
         <div
           className="hud__stat"

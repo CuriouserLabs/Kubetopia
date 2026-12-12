@@ -10,6 +10,7 @@ import { eventDue } from "@/lib/levels/helpers";
 import type { CommandEntry, LevelDef, SpeakerId } from "@/lib/levels/types";
 import { saveCloudProgress } from "@/lib/firebase/progress";
 import { recordCampaignRun } from "@/lib/online/campaignRuns";
+import { parseViewCommand, useViewStore } from "./viewStore";
 
 export interface TerminalLine {
   kind: "cmd" | "out" | "err" | "sys";
@@ -81,7 +82,7 @@ export interface EditorState extends EditorRequest {
   error?: string;
 }
 
-interface GameState {
+export interface GameState {
   level: LevelDef | null;
   cluster: Cluster | null;
   commands: CommandEntry[];
@@ -307,6 +308,29 @@ export const useGameStore = create<GameState>((set, get) => ({
         terminal: [
           ...terminal,
           { kind: "sys", text: next ? `💡 ${next.hint}` : "💡 All objectives complete — enjoy the view!" },
+        ],
+      });
+      return;
+    }
+    // `view …` switches between the village and the Blueprint. It is a console
+    // convenience, not kubectl: never recorded in `commands`, so it can't
+    // affect objectives.
+    const viewCmd = parseViewCommand(trimmed);
+    if (viewCmd) {
+      if ("error" in viewCmd) {
+        set({ terminal: [...terminal, { kind: "err", text: viewCmd.error }] });
+        return;
+      }
+      const views = useViewStore.getState();
+      const next = viewCmd.target === "toggle" ? (views.view === "village" ? "blueprint" : "village") : viewCmd.target;
+      views.setView(next);
+      set({
+        terminal: [
+          ...terminal,
+          {
+            kind: "sys",
+            text: next === "blueprint" ? "📐 Blueprint view: Elowen's architecture diagram of the cluster." : "🏝️ Village view: back to the town.",
+          },
         ],
       });
       return;

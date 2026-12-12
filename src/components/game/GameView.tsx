@@ -13,11 +13,19 @@ import StoryModal from "@/components/ui/StoryModal";
 import LevelCompleteModal from "@/components/ui/LevelCompleteModal";
 import Notices from "@/components/ui/Notices";
 import YamlEditor from "@/components/ui/YamlEditor";
+import { useViewStore } from "@/store/viewStore";
 
-// The 3D scene touches WebGL — client only, no SSR.
+// The 3D scene touches WebGL — client only, no SSR. Only fetched once the
+// village is actually shown, so Blueprint-first players never download three.js.
 const ClusterScene = dynamic(() => import("@/components/three/ClusterScene"), {
   ssr: false,
   loading: () => <div className="scene-loading">Raising the island… 🏗️</div>,
+});
+
+// Elowen's Blueprint: the same cluster as a live architecture diagram.
+const BlueprintScene = dynamic(() => import("@/components/diagram/BlueprintScene"), {
+  ssr: false,
+  loading: () => <div className="scene-loading scene-loading--blueprint">Unrolling the blueprint… 📐</div>,
 });
 
 /* ------------------------- resizable sidebar -------------------------- */
@@ -171,11 +179,26 @@ function GamePlay({ levelId }: { levelId: number }) {
   const exitLevel = useGameStore((s) => s.exitLevel);
   const { width, dragging, handlers } = useSidebarWidth();
   const sceneRef = useRef<HTMLDivElement>(null);
+  const view = useViewStore((s) => s.view);
+  const viewHydrated = useViewStore((s) => s.hydrated);
+  const villageMounted = useViewStore((s) => s.villageMounted);
+  const hydrateView = useViewStore((s) => s.hydrate);
+  const resetViewForMission = useViewStore((s) => s.resetForMission);
 
   useEffect(() => {
     startLevel(levelId);
     return () => exitLevel();
   }, [levelId, startLevel, exitLevel]);
+
+  // Read the saved view after mount (SSR-safe), and don't carry a hidden
+  // village over from a previous mission.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      hydrateView();
+      resetViewForMission();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [levelId, hydrateView, resetViewForMission]);
 
   useEffect(() => {
     const timer = setInterval(() => stepTick(), 1000);
@@ -185,7 +208,25 @@ function GamePlay({ levelId }: { levelId: number }) {
   return (
     <div className="game" style={{ "--sidebar-w": `${width}px` } as React.CSSProperties}>
       <div className="game__scene" ref={sceneRef}>
-        <ClusterScene />
+        {!viewHydrated ? (
+          <div className="scene-loading">Raising the island… 🏗️</div>
+        ) : (
+          <>
+            {villageMounted && (
+              <div
+                className={`game__view ${view === "village" ? "" : "game__view--hidden"}`}
+                aria-hidden={view !== "village"}
+              >
+                <ClusterScene active={view === "village"} />
+              </div>
+            )}
+            {view === "blueprint" && (
+              <div className="game__view">
+                <BlueprintScene />
+              </div>
+            )}
+          </>
+        )}
         <HUD />
         <Notices />
         {/* While dragging, keep pointer events off the WebGL canvas so the

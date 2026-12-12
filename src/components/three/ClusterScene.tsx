@@ -106,12 +106,17 @@ function TownInner() {
   );
 }
 
-export default function ClusterScene() {
+/**
+ * `active` is false while the Blueprint is showing: the village stays mounted
+ * (camera and labels intact) but stops rendering frames entirely.
+ */
+export default function ClusterScene({ active = true }: { active?: boolean }) {
   return (
     <Canvas
       shadows
       camera={{ position: [9, 8, 13], fov: 45 }}
       dpr={[1, 1.75]}
+      frameloop={active ? "always" : "never"}
       style={{ position: "absolute", inset: 0 }}
     >
       <TownInner />
