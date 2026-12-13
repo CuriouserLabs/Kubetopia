@@ -1,0 +1,323 @@
+/**
+ * Blueprint diagram suite — run with `npm test` (after the mission suite).
+ *
+ * The Blueprint's model and layout are pure functions, so they are checked
+ * headlessly against every mission's real cluster: its initial state (what a
+ * player sees behind the intro story) and later states after the engine and
+ * the scripted incidents have run. Plus hand-built clusters for each failure
+ * the diagram must show, and the truthfulness rule: no hidden simulator fact
+ * may appear before kubectl itself would reveal it.
+ */
+import { emptyCluster, failNode, makeDeployment, makeNode, tick as engineTick } from "../src/lib/k8s/engine";
+import type { Cluster } from "../src/lib/k8s/types";
+import { LEVELS } from "../src/lib/levels";
+import { eventDue } from "../src/lib/levels/helpers";
+import { contains, overlaps, type Rect } from "../src/lib/diagram/geometry";
+import { HEX_R, layoutBlueprint, layoutMode, type BlueprintLayout } from "../src/lib/diagram/layout";
+import { assignMonograms, buildBlueprintModel, describeModel, type BlueprintModel } from "../src/lib/diagram/model";
+import { parseViewCommand } from "../src/store/viewStore";
+
+let failures = 0;
+function check(cond: boolean, label: string) {
+  if (!cond) {
+    failures++;
+    console.log(`FAIL: ${label}`);
+  }
+  return cond;
+}
+function pass(label: string) {
+  console.log(`PASS: ${label}`);
+}
+
+const WIDTHS = [1400, 1040, 1000, 820, 640, 520, 380];
+const HUD = 64;
+
+/* ------------------------------------------------------------------ */
+/* Layout invariants                                                   */
+/* ------------------------------------------------------------------ */
+
+function blocks(l: BlueprintLayout): { name: string; r: Rect }[] {
+  return [
+    { name: "registry", r: l.registry },
+    { name: "kubectl", r: l.kubectl },
+    { name: "control plane", r: l.controlPlane },
+    { name: "queue", r: l.queue },
+    { name: "workloads", r: l.workloads },
+    { name: "configs", r: l.configs },
+    { name: "traffic", r: l.traffic },
+    ...l.services.map((s) => ({ name: `service ${s.name}`, r: s as Rect })),
+    ...l.nodes.map((n) => ({ name: `node ${n.name}`, r: n as Rect })),
+    ...(l.ticker ? [{ name: "ticker", r: l.ticker }] : []),
+    { name: "legend", r: l.legend },
+  ];
+}
+
+/** Returns a list of broken invariants (empty = all good). */
+function layoutProblems(cluster: Cluster, m: BlueprintModel, l: BlueprintLayout): string[] {
+  const out: string[] = [];
+  const canvas: Rect = { x: 0, y: 0, w: l.width, h: l.height };
+  const bs = blocks(l);
+  for (const b of bs) {
+    if (!contains(canvas, b.r)) out.push(`${b.name} outside the canvas`);
+    if (b.r.y < HUD) out.push(`${b.name} under the HUD`);
+  }
+  for (let i = 0; i < bs.length; i++)
+    for (let j = i + 1; j < bs.length; j++)
+      if (overlaps(bs[i].r, bs[j].r)) out.push(`${bs[i].name} overlaps ${bs[j].name}`);
+
+  // Every pod is placed exactly once, in the right place.
+  const placed = Object.keys(l.pods);
+  if (placed.length !== cluster.pods.length) out.push(`${placed.length} pods placed, cluster has ${cluster.pods.length}`);
+  const seen = new Set<string>();
+  for (const p of cluster.pods) {
+    const pos = l.pods[p.uid];
+    if (!pos) {
+      out.push(`pod ${p.name} not placed`);
+      continue;
+    }
+    const box: Rect = { x: pos.x - HEX_R, y: pos.y - HEX_R, w: HEX_R * 2, h: HEX_R * 2 };
+    if (p.nodeName) {
+      const node = l.nodes.find((n) => n.name === p.nodeName);
+      if (pos.where !== "node") out.push(`pod ${p.name} on ${p.nodeName} drawn in the queue`);
+      else if (!node || !contains(node, box)) out.push(`pod ${p.name} not inside its node card ${p.nodeName}`);
+      const k = `${Math.round(pos.x)},${Math.round(pos.y)}`;
+      if (seen.has(k)) out.push(`pod ${p.name} stacked on another pod`);
+      seen.add(k);
+    } else {
+      if (pos.where !== "queue") out.push(`unscheduled pod ${p.name} not in the queue`);
+      else if (!pos.hidden && !contains(l.queue, box)) out.push(`queued pod ${p.name} outside the queue panel`);
+    }
+  }
+
+  // Every object has its box/row, inside its panel.
+  if (l.services.length !== m.services.length) out.push("a Service has no pill");
+  if (l.nodes.length !== m.workers.length) out.push("a worker has no card");
+  if (l.workloads.rows.length !== m.deployments.length) out.push("a Deployment has no row");
+  if (l.configs.rows.length !== m.configs.length) out.push("a ConfigMap/Secret has no row");
+  for (const r of l.workloads.rows) if (!contains(l.workloads, r)) out.push(`workload row ${r.key} spills out`);
+  for (const r of l.configs.rows) if (!contains(l.configs, r)) out.push(`config row ${r.key} spills out`);
+
+  // Wires reference real objects.
+  for (const w of l.wires.selectors) {
+    if (!cluster.services.some((s) => s.name === w.service)) out.push(`wire ${w.id} from unknown service`);
+    const uid = w.id.split(":")[1];
+    if (w.state !== "dead" && !cluster.pods.some((p) => p.uid === uid)) out.push(`wire ${w.id} to unknown pod`);
+  }
+  if (/NaN|undefined/.test(JSON.stringify(l))) out.push("NaN/undefined in the layout");
+  return out;
+}
+
+function checkLayouts(cluster: Cluster, label: string): boolean {
+  const m = buildBlueprintModel(cluster);
+  let ok = true;
+  for (const width of WIDTHS) for (const height of [undefined, 1100]) {
+    const l = layoutBlueprint(m, { width, topInset: HUD, height });
+    const problems = layoutProblems(cluster, m, l);
+    if (problems.length) {
+      ok = check(false, `${label} @${width}x${height ?? "auto"} (${l.mode}): ${problems.slice(0, 4).join("; ")}`) && ok;
+    }
+    const again = layoutBlueprint(buildBlueprintModel(cluster), { width, topInset: HUD, height });
+    if (JSON.stringify(again) !== JSON.stringify(l)) ok = check(false, `${label} @${width}px: layout is not deterministic`) && ok;
+    if (height && l.height > height && layoutBlueprint(m, { width, topInset: HUD }).height <= height)
+      ok = check(false, `${label} @${width}x${height}: stretching overflowed the container`) && ok;
+  }
+  if (!describeModel(m).startsWith("Cluster blueprint:")) ok = check(false, `${label}: no aria summary`) && ok;
+  return ok;
+}
+
+/** Advance a mission like gameStore.stepTick does (engine, then scripted events). */
+function advance(level: (typeof LEVELS)[number], cluster: Cluster, ticks: number, fired: Set<number>) {
+  for (let i = 0; i < ticks; i++) {
+    engineTick(cluster);
+    level.events.forEach((ev, k) => {
+      if (!fired.has(k) && eventDue(ev, cluster.tick, {})) {
+        fired.add(k);
+        ev.mutate?.(cluster);
+      }
+    });
+  }
+}
+
+console.log("— Every mission, initial state and after incidents, at every width —");
+for (const level of LEVELS) {
+  const cluster = level.buildCluster();
+  const fired = new Set<number>();
+  let ok = checkLayouts(cluster, `[${level.id}] ${level.slug} initial`);
+  for (const t of [6, 40, 120]) {
+    advance(level, cluster, t - cluster.tick, fired);
+    ok = checkLayouts(cluster, `[${level.id}] ${level.slug} tick ${t}`) && ok;
+  }
+  if (ok) pass(`[${level.id}] ${level.slug}: layout invariants hold`);
+}
+
+/* ------------------------------------------------------------------ */
+/* What the diagram must show                                          */
+/* ------------------------------------------------------------------ */
+
+function baseCluster(): Cluster {
+  const c = emptyCluster();
+  c.nodes.push(makeNode("control-plane", { roles: "control-plane" }), makeNode("worker-1"), makeNode("worker-2"));
+  c.registry = {
+    "web:1.0": { exists: true },
+    "api:1.0": { exists: true, listenPort: 9090 },
+    "boom:1.0": { exists: true, crashes: true },
+  };
+  return c;
+}
+const run = (c: Cluster, n: number) => {
+  for (let i = 0; i < n; i++) engineTick(c);
+};
+
+console.log("\n— Failure modes —");
+{
+  const c = baseCluster();
+  c.deployments.push(makeDeployment("web", { replicas: 2, image: "web:1.0" }));
+  c.services.push({ name: "web-svc", selectorApp: "wbe", port: 80 });
+  run(c, 8);
+  const m = buildBlueprintModel(c);
+  const s = m.services[0];
+  const l = layoutBlueprint(m, { width: 1200, topInset: HUD });
+  if (
+    check(s.selected.length === 0 && s.problem?.text.includes("app=wbe") === true, "selector typo flagged on the Service") &&
+    check(l.wires.selectors.some((w) => w.state === "dead"), "selector typo draws a dead-end wire")
+  )
+    pass("selector typo → no endpoints, dead-end wire");
+}
+{
+  const c = baseCluster();
+  c.deployments.push(makeDeployment("api", { replicas: 2, image: "api:1.0" }));
+  c.services.push({ name: "api-svc", selectorApp: "api", port: 80, targetPort: 8080 });
+  run(c, 8);
+  const m = buildBlueprintModel(c);
+  const s = m.services[0];
+  const l = layoutBlueprint(m, { width: 1200, topInset: HUD });
+  if (
+    check(s.endpoints.length === 2 && s.serving.length === 0, "port mismatch: endpoints exist, none serving") &&
+    check(s.listenPort === 9090, "port mismatch reveals the listen port, as describe service does") &&
+    check(l.wires.selectors.filter((w) => w.state === "port").length === 2, "port mismatch draws refused wires")
+  )
+    pass("targetPort mismatch → endpoints but nothing serving");
+}
+{
+  const c = baseCluster();
+  c.deployments.push(makeDeployment("web", { replicas: 1, image: "web:1.0", configRef: { name: "web-config", key: "COLOR" } }));
+  run(c, 6);
+  const m = buildBlueprintModel(c);
+  const d = m.deployments[0];
+  const ghost = m.configs.find((x) => x.name === "web-config");
+  if (
+    check(m.workers.some((w) => w.pods.some((p) => p.phase === "CreateContainerConfigError")), "missing ConfigMap blocks the container") &&
+    check(d.refs[0]?.broken === true, "the env reference is marked broken") &&
+    check(ghost?.ghost === true, "the missing ConfigMap appears as a ghost card")
+  )
+    pass("missing ConfigMap (required) → ghost card, broken ref");
+}
+{
+  const c = baseCluster();
+  c.deployments.push(makeDeployment("web", { replicas: 1, image: "web:1.0", configRef: { name: "web-config", key: "COLOR", optional: true } }));
+  run(c, 4);
+  const m = buildBlueprintModel(c);
+  if (
+    check(!m.configs.some((x) => x.ghost), "an OPTIONAL missing ConfigMap is not revealed (only the app's logs say)") &&
+    check(m.deployments[0].refs[0]?.broken === false, "an optional ref is not marked broken")
+  )
+    pass("truthfulness: optional missing config stays a logs puzzle");
+}
+{
+  const c = baseCluster();
+  c.deployments.push(makeDeployment("boom", { replicas: 1, image: "boom:1.0" }));
+  const early = buildBlueprintModel(c);
+  // Step until the pod is actually backing off (it cycles back to Running).
+  for (let i = 0; i < 30 && !c.pods.some((p) => p.phase === "CrashLoopBackOff"); i++) engineTick(c);
+  const later = buildBlueprintModel(c);
+  const text = (m: BlueprintModel) => JSON.stringify(m.deployments);
+  if (
+    check(!/crash/i.test(text(early)), "no hint of a crashing image before the pod crashes") &&
+    check(/CrashLoopBackOff/.test(text(later)), "CrashLoopBackOff shown once it happens") &&
+    check(later.workers.flatMap((w) => w.pods).some((p) => p.restarts > 0), "restart count carried to the pod")
+  )
+    pass("truthfulness: crash shown only once kubectl would show it");
+}
+{
+  const c = baseCluster();
+  c.deployments.push(makeDeployment("web", { replicas: 4, image: "web:1.0" }));
+  run(c, 8);
+  failNode(c, "worker-1");
+  run(c, 10);
+  const w1 = buildBlueprintModel(c).workers.find((w) => w.name === "worker-1")!;
+  if (
+    check(!w1.ready && w1.silentFor === 10, "NotReady node knows how long its kubelet has been silent") &&
+    check(w1.evictIn === 35, "eviction countdown uses the engine's EVICT_AFTER") &&
+    check(w1.pods.every((p) => p.phase === "Unknown"), "its pods go Unknown")
+  )
+    pass("node failure → silent kubelet, eviction countdown, Unknown pods");
+}
+{
+  const c = baseCluster();
+  c.nodes[1].cpuCapacity = 500;
+  c.nodes[2].cpuCapacity = 500;
+  c.deployments.push(makeDeployment("web", { replicas: 6, image: "web:1.0", cpuPerPod: 250 }));
+  run(c, 6);
+  const m = buildBlueprintModel(c);
+  const l = layoutBlueprint(m, { width: 1200, topInset: HUD });
+  if (
+    check(m.pending.length === 2, "two pods cannot fit and wait in the queue") &&
+    check(m.pending.every((p) => p.reason?.startsWith("FailedScheduling")), "queued pods carry the scheduler's reason") &&
+    check(m.workers.every((w) => w.pressure === "cpu"), "full nodes are flagged as CPU-bound") &&
+    check(m.pending.every((p) => l.pods[p.uid]?.where === "queue"), "queued pods are drawn in the queue")
+  )
+    pass("capacity crunch → scheduling queue with reasons, hot CPU meters");
+}
+{
+  const c = baseCluster();
+  const l = layoutBlueprint(buildBlueprintModel(c), { width: 900, topInset: HUD });
+  if (check(layoutProblems(c, buildBlueprintModel(c), l).length === 0, "an empty cluster lays out cleanly")) pass("empty cluster (CKAD mission 1 style)");
+}
+{
+  // Stress: far more than any mission today — the layout must grow, not overlap.
+  const c = emptyCluster();
+  c.nodes.push(makeNode("control-plane", { roles: "control-plane" }));
+  for (let i = 1; i <= 6; i++) c.nodes.push(makeNode(`worker-${i}`, { cpuCapacity: 8000, memCapacity: 16384 }));
+  c.registry = { "app:1": { exists: true } };
+  for (let i = 0; i < 8; i++) c.deployments.push(makeDeployment(`app-${i}`, { replicas: 12, image: "app:1", cpuPerPod: 100, memPerPod: 64 }));
+  for (let i = 0; i < 7; i++) c.services.push({ name: `svc-${i}`, selectorApp: `app-${i}`, port: 80 });
+  run(c, 10);
+  if (checkLayouts(c, "stress 6 workers × 16 pods")) pass("stress: 96 pods, 8 Deployments, 7 Services at every width");
+}
+
+console.log("\n— Helpers —");
+{
+  const m = assignMonograms(["water-plant", "web", "west-wing", "w", "pizza-shop", "payments"]);
+  const values = [...m.values()];
+  if (
+    check(new Set(values).size === values.length, `monograms are unique: ${values.join(" ")}`) &&
+    check(values.every((v) => v.length === 2), "monograms are two characters") &&
+    check(m.get("water-plant") === "WP" && m.get("pizza-shop") === "PS", "monograms use word initials")
+  )
+    pass(`monograms: ${values.join(" ")}`);
+}
+{
+  const cases: [string, string][] = [
+    ["view", "toggle"],
+    ["view blueprint", "blueprint"],
+    ["VIEW Diagram", "blueprint"],
+    ["view village", "village"],
+    ["view town", "village"],
+  ];
+  const ok =
+    cases.every(([raw, want]) => {
+      const r = parseViewCommand(raw);
+      return check(!!r && "target" in r && r.target === want, `"${raw}" → ${want}`);
+    }) &&
+    check(parseViewCommand("view nope") !== null && "error" in parseViewCommand("view nope")!, '"view nope" is an error') &&
+    check(parseViewCommand("viewer") === null && parseViewCommand("kubectl get pods") === null, "other commands are not view commands");
+  if (ok) pass("console view command parsing");
+}
+{
+  const ok =
+    check(layoutMode(1200) === "wide" && layoutMode(800) === "medium" && layoutMode(400) === "compact", "layout modes by width");
+  if (ok) pass("layout mode thresholds");
+}
+
+console.log(failures === 0 ? "\nALL BLUEPRINT CHECKS PASSED" : `\n${failures} FAILURE(S)`);
+process.exit(failures === 0 ? 0 : 1);

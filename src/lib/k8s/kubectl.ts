@@ -71,7 +71,7 @@ const VALUE_FLAGS = new Set([
   "--grace-period", "--timeout", "--sort-by",
 ]);
 
-interface ParsedArgs {
+export interface ParsedArgs {
   /** The verb first, then every non-flag word in the order it was typed. */
   args: string[];
   /** Flags by name: `--replicas=3` and `--replicas 3` both give {"--replicas": "3"}. */
@@ -83,7 +83,7 @@ interface ParsedArgs {
  * `kubectl -n default get pods`). Split the words into positionals and flags
  * so every command below can simply read args[1], args[2], ...
  */
-function parseArgs(tokens: string[]): ParsedArgs {
+export function parseArgs(tokens: string[]): ParsedArgs {
   const args: string[] = [];
   const flags: Record<string, string> = {};
   const verb = tokens.find((t, i) => !t.startsWith("-") && !VALUE_FLAGS.has(tokens[i - 1] ?? ""));
@@ -116,16 +116,16 @@ function parseArgs(tokens: string[]): ParsedArgs {
 
 /* ---------------------------- resolvers ----------------------------- */
 
-const POD_ALIASES = ["pod", "pods", "po"];
-const NODE_ALIASES = ["node", "nodes", "no"];
-const DEPLOY_ALIASES = ["deployment", "deployments", "deploy"];
-const SVC_ALIASES = ["service", "services", "svc"];
-const CM_ALIASES = ["configmap", "configmaps", "cm"];
-const SECRET_ALIASES = ["secret", "secrets"];
-const EP_ALIASES = ["endpoints", "ep"];
+export const POD_ALIASES = ["pod", "pods", "po"];
+export const NODE_ALIASES = ["node", "nodes", "no"];
+export const DEPLOY_ALIASES = ["deployment", "deployments", "deploy"];
+export const SVC_ALIASES = ["service", "services", "svc"];
+export const CM_ALIASES = ["configmap", "configmaps", "cm"];
+export const SECRET_ALIASES = ["secret", "secrets"];
+export const EP_ALIASES = ["endpoints", "ep"];
 
 /** Splits "deployment/web" or ("deployment", "web") into kind + name. */
-function kindAndName(args: string[]): { kind?: string; name?: string; rest: string[] } {
+export function kindAndName(args: string[]): { kind?: string; name?: string; rest: string[] } {
   if (args.length === 0) return { rest: [] };
   if (args[0].includes("/")) {
     const [kind, name] = args[0].split("/");
@@ -825,6 +825,7 @@ export const HELP_TEXT = `Kubetopia console — supported commands
   ls        — list blueprint files in this mission
   cat <file> — print a blueprint file
   hint      — nudge for the current objective
+  view blueprint|village — switch between the architecture diagram and the town
   clear     — clear the console
   help      — this text
 Tip: "k" works as a shortcut for "kubectl". Press Tab to complete names.

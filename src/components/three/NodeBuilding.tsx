@@ -4,7 +4,8 @@ import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
-import type { K8sNode, K8sPod, PodPhase } from "@/lib/k8s/types";
+import type { K8sNode, K8sPod } from "@/lib/k8s/types";
+import { podVisual } from "@/lib/diagram/palette";
 import { seeded, seededStr } from "@/lib/three/rand";
 import { toonGradient } from "@/lib/three/toon";
 
@@ -14,21 +15,9 @@ const PLASTERS = ["#f6eedc", "#f2e7d0", "#efe9d8", "#f6ead6", "#f1ecdb", "#f7f0d
 const TIMBER = "#5d4024";
 const TIMBER_DARK = "#3f2c18";
 
-function podColor(phase: PodPhase, ready: boolean): { color: string; pulse: boolean } {
-  if (phase === "Running" && ready) return { color: "#22c55e", pulse: false };
-  if (phase === "Running") return { color: "#fbbf24", pulse: true };
-  if (phase === "ContainerCreating") return { color: "#38bdf8", pulse: true };
-  if (phase === "Pending") return { color: "#94a3b8", pulse: true };
-  if (phase === "CrashLoopBackOff") return { color: "#ef4444", pulse: true };
-  if (phase === "ImagePullBackOff") return { color: "#a855f7", pulse: true };
-  if (phase === "CreateContainerConfigError") return { color: "#f97316", pulse: true };
-  if (phase === "Terminating") return { color: "#6b7280", pulse: false };
-  return { color: "#475569", pulse: true }; // Unknown
-}
-
 function PodCrate({ pod, position }: { pod: K8sPod; position: [number, number, number] }) {
   const ref = useRef<THREE.Mesh>(null);
-  const { color, pulse } = podColor(pod.phase, pod.ready);
+  const { color, pulse } = podVisual(pod.phase, pod.ready);
   const seed = useMemo(() => seededStr(pod.uid) * Math.PI * 2, [pod.uid]);
 
   useFrame(({ clock }) => {
