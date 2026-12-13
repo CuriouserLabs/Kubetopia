@@ -392,6 +392,17 @@ const labelOf = (t: Trace, key: string) => t.hops.find((h) => h.key === key)?.la
   ok = check(!drained.hops.some((h) => h.label.includes("worker-2")), `a NotReady node's kubelet is never credited: ${drained.hops.map((h) => h.label).join(" › ")}`) && ok;
   ok = check(drained.hops.some((h) => h.key === "ctrl") && drained.hops.some((h) => h.key === "sched"), "drained pods are recreated and rescheduled elsewhere") && ok;
 
+  // Logs from a dead node: the api-server can't reach its kubelet, so the request fails.
+  const dark = bySlug("blackout-at-midnight").buildCluster();
+  for (let i = 0; i < 8; i++) engineTick(dark);
+  failNode(dark, "worker-2");
+  const stranded = dark.pods.find((p) => p.nodeName === "worker-2" && p.owner === "water-plant")!;
+  const darkLogs = traceRun(dark, `kubectl logs ${stranded.name}`, 0);
+  ok = check(darkLogs.cls === "rejected" && keys(darkLogs) === "api" && darkLogs.hops[0].tone === "red", `logs from a NotReady node stop red at the api-server: ${keys(darkLogs)}`) && ok;
+  const viaDeploy = traceRun(dark, "kubectl logs deployment/water-plant", 0);
+  const read = dark.pods.find((p) => p.name === clusterLookup(dark).firstPodOf("water-plant"));
+  ok = check(viaDeploy.cls === "read" && !!read && labelOf(viaDeploy, "kubelet") === `kubelet@${read.nodeName}` && read.nodeName !== "worker-2", `logs deployment/<name> is traced to the live pod it reads: ${labelOf(viaDeploy, "kubelet")}`) && ok;
+
   // YAML apply through the editor.
   const ckad = LEVELS.find((l) => Object.keys(l.files ?? {}).length > 0 && l.buildCluster().deployments.length === 0);
   if (ckad) {
