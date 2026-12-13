@@ -8,9 +8,11 @@ import {
   addEvent,
   configErrorMessage,
   containerNameOf,
+  kubeletReachable,
   listenPortOf,
   livePodsOf,
   nodeUsage,
+  podForLogs,
   podIP,
   podStartupIssue,
   readyPodsOf,
@@ -613,13 +615,13 @@ export function runKubectl(
     case "logs": {
       let name = args[1];
       if (!name) return err("error: logs needs a pod name, e.g. kubectl logs web-abc12 (or kubectl logs deployment/web)");
-      // `kubectl logs deployment/web` picks one pod of the deployment.
+      // `kubectl logs deployment/web` picks one pod of the deployment, as kubectl does.
       if (name.includes("/")) {
         const [k, owner] = name.split("/");
         if (!DEPLOY_ALIASES.includes(k)) return err("error: logs takes a pod name or deployment/<name>");
-        const first = livePodsOf(cluster, owner)[0];
-        if (!first) return err(`error: no pods found for deployment "${owner}"`);
-        name = first.name;
+        const pick = podForLogs(cluster, owner);
+        if (!pick) return err(`error: no pods found for deployment "${owner}"`);
+        name = pick.name;
       }
       const p = cluster.pods.find((x) => x.name === name);
       if (!p) return err(`Error from server (NotFound): pods "${name}" not found`);
@@ -633,6 +635,14 @@ export function runKubectl(
         // No container ever ran, so there is nothing to print — describe the pod instead.
         return err(
           `Error from server (BadRequest): container in pod "${name}" is waiting to start: ${p.phase} — no logs yet, try "kubectl describe pod ${name}"`
+        );
+      }
+      // The api-server fetches logs from the kubelet on the pod's node; a dead node never answers.
+      if (p.nodeName && !kubeletReachable(cluster, p)) {
+        const owner = cluster.deployments.find((d) => d.name === p.owner);
+        const container = owner ? containerNameOf(owner) : p.name;
+        return err(
+          `Error from server: Get "https://${p.nodeName}:10250/containerLogs/default/${name}/${container}": dial tcp ${p.nodeName}:10250: i/o timeout (node ${p.nodeName} is NotReady: its kubelet is not responding)`
         );
       }
       const issue = podStartupIssue(cluster, p.owner);

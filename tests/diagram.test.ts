@@ -8,7 +8,8 @@
  * the diagram must show, and the truthfulness rule: no hidden simulator fact
  * may appear before kubectl itself would reveal it.
  */
-import { emptyCluster, failNode, makeDeployment, makeNode, tick as engineTick } from "../src/lib/k8s/engine";
+import { emptyCluster, FAILED_SCHEDULING_AFTER, failNode, makeDeployment, makeNode, tick as engineTick } from "../src/lib/k8s/engine";
+import { runKubectl } from "../src/lib/k8s/kubectl";
 import type { Cluster } from "../src/lib/k8s/types";
 import { LEVELS } from "../src/lib/levels";
 import { eventDue } from "../src/lib/levels/helpers";
@@ -239,6 +240,44 @@ console.log("\n— Failure modes —");
     pass("truthfulness: crash shown only once kubectl would show it");
 }
 {
+  // Issue #50: first-shift's crash loop. A restart reuses the image already on the node.
+  const c = LEVELS.find((x) => x.slug === "first-shift")!.buildCluster();
+  const restarting = () => c.pods.filter((p) => p.owner === "bakery-web" && p.phase === "ContainerCreating" && p.restarts >= 2);
+  for (let i = 0; i < 40 && restarting().length === 0; i++) engineTick(c);
+  const m = buildBlueprintModel(c);
+  const l = layoutBlueprint(m, { width: 1200, topInset: HUD });
+  const pod = restarting()[0];
+  const view = m.workers.flatMap((w) => w.pods).find((p) => p.uid === pod?.uid);
+  const firstStarts = c.pods.filter((p) => p.phase === "ContainerCreating" && p.restarts === 0).length;
+  if (
+    check(!!pod && firstStarts === 0, "a bakery-web pod is restarting, and no pod is starting for the first time") &&
+    check(view?.reason === `Restarting container (restart ${pod?.restarts})`, `the restarting pod says so (got "${view?.reason}")`) &&
+    check(m.registry.pulling === 0 && m.pullingNodes.length === 0, "a restart is not counted as a pull") &&
+    check(l.wires.registryBeams.length === 0, "a restart draws no registry beam") &&
+    check(!m.reconciling, "a restart does not busy the controllers")
+  )
+    pass("crash-loop restart → restart count, no pull, no registry beam");
+}
+{
+  const c = baseCluster();
+  c.registry["ghost:1.0"] = { exists: false };
+  c.deployments.push(makeDeployment("web", { replicas: 1, image: "web:1.0" }), makeDeployment("ghost", { replicas: 1, image: "ghost:1.0" }));
+  engineTick(c); // both pods are scheduled and start pulling
+  const pulling = buildBlueprintModel(c);
+  const web = pulling.workers.flatMap((w) => w.pods).find((p) => p.owner === "web");
+  run(c, 4);
+  const failed = buildBlueprintModel(c);
+  const beams = layoutBlueprint(failed, { width: 1200, topInset: HUD }).wires.registryBeams;
+  const ghostNode = c.pods.find((p) => p.owner === "ghost")?.nodeName;
+  if (
+    check(pulling.registry.pulling === 2 && web?.reason === "Pulling image web:1.0", "a brand-new pod still counts as pulling") &&
+    check(c.pods.find((p) => p.owner === "ghost")?.phase === "ImagePullBackOff", "an image that doesn't exist fails to pull") &&
+    check(failed.pullFailedNodes.includes(ghostNode ?? "?"), "the failed pull is on its node") &&
+    check(beams.some((b) => b.node === ghostNode && b.failed), "the failed pull draws the red registry beam")
+  )
+    pass("first start → pull; missing image → ImagePullBackOff, red registry beam");
+}
+{
   const c = baseCluster();
   c.deployments.push(makeDeployment("web", { replicas: 4, image: "web:1.0" }));
   run(c, 8);
@@ -263,10 +302,63 @@ console.log("\n— Failure modes —");
   if (
     check(m.pending.length === 2, "two pods cannot fit and wait in the queue") &&
     check(m.pending.every((p) => p.reason?.startsWith("FailedScheduling")), "queued pods carry the scheduler's reason") &&
+    check(m.deployments[0].issues.some((i) => i.text === "Pending: no node has room"), "a capacity crunch says no node has room") &&
     check(m.workers.every((w) => w.pressure === "cpu"), "full nodes are flagged as CPU-bound") &&
     check(m.pending.every((p) => l.pods[p.uid]?.where === "queue"), "queued pods are drawn in the queue")
   )
     pass("capacity crunch → scheduling queue with reasons, hot CPU meters");
+}
+{
+  // Issue #49's steps: first-shift, both workers cordoned, scale up.
+  const level = LEVELS.find((x) => x.slug === "first-shift")!;
+  const c = level.buildCluster();
+  for (const cmd of ["kubectl cordon worker-1", "kubectl cordon worker-2", "kubectl scale deployment/bakery-web --replicas=4"]) runKubectl(c, cmd);
+  run(c, FAILED_SCHEDULING_AFTER + 1);
+  const m = buildBlueprintModel(c);
+  const row = m.deployments.find((d) => d.name === "bakery-web")!;
+  const pending = row.issues.find((i) => i.text.startsWith("Pending"))?.text ?? "";
+  if (
+    check(m.pending.length === 2, "the two new replicas wait in the queue") &&
+    check(m.pending.every((p) => p.reason?.includes("2 node(s) were unschedulable") === true), "the console blames cordoning") &&
+    check(/cordoned/.test(pending) && !/room/.test(pending), `the row blames cordoning too, not room (got "${pending}")`) &&
+    check(m.workers.every((w) => w.pressure === null), "cordoned nodes are never flagged as full")
+  )
+    pass("both workers cordoned → the row says cordoned, not room");
+}
+{
+  // One worker dead, the other too small for every replica.
+  const c = baseCluster();
+  c.nodes[1].cpuCapacity = 500;
+  failNode(c, "worker-2");
+  c.deployments.push(makeDeployment("web", { replicas: 3, image: "web:1.0", cpuPerPod: 250 }));
+  run(c, 6);
+  const m = buildBlueprintModel(c);
+  const text = m.deployments[0].issues.find((i) => i.text.startsWith("Pending"))?.text;
+  const w1 = m.workers.find((w) => w.name === "worker-1")!;
+  const w2 = m.workers.find((w) => w.name === "worker-2")!;
+  if (
+    check(m.pending.length === 1, "one replica cannot be placed") &&
+    check(/1 Insufficient cpu.*unreachable/.test(m.pending[0].reason ?? ""), "the console names both reasons") &&
+    check(text === "Pending: 1 NotReady, 1 full", `the row names both reasons too (got "${text}")`) &&
+    check(w1.pressure === "cpu" && w2.pressure === null, "only the live, full node is flagged as full")
+  )
+    pass("NotReady node + no room elsewhere → the row names both");
+}
+{
+  const c = baseCluster();
+  failNode(c, "worker-1");
+  failNode(c, "worker-2");
+  c.deployments.push(makeDeployment("web", { replicas: 1, image: "web:1.0" }));
+  run(c, FAILED_SCHEDULING_AFTER - 1);
+  const early = buildBlueprintModel(c);
+  run(c, 4);
+  const text = buildBlueprintModel(c).deployments[0].issues.find((i) => i.text.startsWith("Pending"))?.text;
+  if (
+    check(early.pending.length === 1, "the pod is queued") &&
+    check(!early.deployments[0].issues.some((i) => i.text.startsWith("Pending")), "nothing is said before the scheduler reports FailedScheduling") &&
+    check(text === "Pending: no Ready worker", `every worker NotReady → no Ready worker (got "${text}")`)
+  )
+    pass("every worker NotReady → the row says no Ready worker");
 }
 {
   const c = baseCluster();

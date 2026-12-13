@@ -17,7 +17,7 @@
  * When adding a mission, add BOTH profiles. If an objective can be
  * invalidated by a later scripted event, the slow run is what catches it.
  */
-import { serviceHealth, tick as engineTick } from "../src/lib/k8s/engine";
+import { emptyCluster, failNode, makeDeployment, makeNode, podForLogs, recoverNode, serviceHealth, tick as engineTick } from "../src/lib/k8s/engine";
 import { runKubectl } from "../src/lib/k8s/kubectl";
 import { applyYaml, deploymentToYaml } from "../src/lib/k8s/manifest";
 import { LEVELS } from "../src/lib/levels";
@@ -573,6 +573,40 @@ console.log("\n— Review fixes —");
   const readyAfter = sim.cluster.pods.filter((p) => p.owner === "analytics" && p.ready).length;
   expect(pendingCount(sim) > 0 || readyAfter === readyBefore, "[4] scale-down keeps Ready pods and drops Pending ones first");
   expect(readyAfter === readyBefore, "[4] no Ready analytics pod was terminated by the scale-down");
+}
+
+{ // #48: logs come from the pod's kubelet, so a NotReady node can't serve them
+  const sim = start(byId(3));
+  stepTo(sim, 40); // worker-2 lost power at tick 25: its pods are Unknown
+  const stranded = sim.cluster.pods.find((p) => p.nodeName === "worker-2" && p.owner === "streetlights");
+  const dark = stranded ? tryRun(sim, `kubectl logs ${stranded.name}`) : { ok: true, output: "" };
+  expect(
+    !!stranded && !dark.ok && dark.output.startsWith("Error from server") && dark.output.includes("worker-2") && !dark.output.includes("lamps glowing"),
+    "[3] logs from a pod on a NotReady node fail with Error from server, naming the node"
+  );
+  if (stranded) {
+    recoverNode(sim.cluster, "worker-2");
+    step(sim);
+    expect(tryRun(sim, `kubectl logs ${stranded.name}`).output.includes("lamps glowing"), "[3] logs work again once the node is back");
+  }
+}
+
+{ // #48: logs deployment/<name> reads a pod on a Ready node when there is one
+  const c = emptyCluster();
+  c.nodes.push(makeNode("control-plane", { roles: "control-plane" }), makeNode("worker-1"), makeNode("worker-2"));
+  c.registry = { "web:1.0": { exists: true, logs: ["web: serving"] } };
+  c.deployments.push(makeDeployment("web", { replicas: 2, image: "web:1.0" }));
+  for (let i = 0; i < 6; i++) engineTick(c);
+  const [first, second] = c.pods; // the pod kubectl used to pick, whatever its node
+  failNode(c, first.nodeName!);
+  const res = runKubectl(c, "kubectl logs deployment/web");
+  expect(
+    first.nodeName !== second.nodeName && podForLogs(c, "web")?.name === second.name && res.ok && res.output.includes("web: serving"),
+    "logs deployment/web skips the pod on the NotReady node"
+  );
+  failNode(c, second.nodeName!);
+  const none = runKubectl(c, "kubectl logs deployment/web");
+  expect(!none.ok && none.output.startsWith("Error from server"), "logs deployment/web fails when every pod's node is NotReady");
 }
 
 /* ----------------------- review fixes: missions ------------------------ */

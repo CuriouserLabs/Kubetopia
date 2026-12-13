@@ -19,8 +19,10 @@ import {
   listenPortOf,
   nodeUsage,
   podStartupIssue,
+  schedulingFailureCounts,
   schedulingFailureMessage,
   serviceHealth,
+  type SchedulingFailureCounts,
 } from "../k8s/engine";
 import type { Cluster, ClusterEvent, K8sDeployment, K8sPod, KeyRef, PodPhase } from "../k8s/types";
 import { DEPLOYMENT_HUES, podVisual } from "./palette";
@@ -51,9 +53,12 @@ export interface NodeView {
   role: "control-plane" | "worker";
   ready: boolean;
   cordoned: boolean;
-  cpuUsed: number;
+  /** Sum of its pods' resource REQUESTS, as `kubectl get nodes` and the
+   *  scheduler count them. Kubetopia has no live usage (`kubectl top`). */
+  cpuRequested: number;
+  /** Allocatable. */
   cpuCap: number;
-  memUsed: number;
+  memRequested: number;
   memCap: number;
   /** Ticks since the kubelet stopped posting status (NotReady only). */
   silentFor: number | null;
@@ -178,6 +183,12 @@ export function assignMonograms(names: string[]): Map<string, string> {
   return out;
 }
 
+/**
+ * A container coming back after a crash, not a pod's first start. Every image
+ * change rolls out new pods (restarts 0), so a restart never needs a pull.
+ */
+const isRestarting = (pod: { phase: PodPhase; restarts: number }) => pod.phase === "ContainerCreating" && pod.restarts > 0;
+
 function podReason(cluster: Cluster, pod: K8sPod, deployment: K8sDeployment | undefined): string | null {
   switch (pod.phase) {
     case "Pending":
@@ -185,7 +196,9 @@ function podReason(cluster: Cluster, pod: K8sPod, deployment: K8sDeployment | un
         ? `FailedScheduling: ${schedulingFailureMessage(cluster, pod)}`
         : "Waiting for the scheduler";
     case "ContainerCreating":
-      return `Pulling image ${pod.image}`;
+      // The engine restarts a crashed container through ContainerCreating, but
+      // its image is already on the node ("already present on machine").
+      return isRestarting(pod) ? `Restarting container (restart ${pod.restarts})` : `Pulling image ${pod.image}`;
     case "ImagePullBackOff":
       return `Failed to pull image "${pod.image}": not found in registry`;
     case "CreateContainerConfigError":
@@ -202,6 +215,28 @@ function podReason(cluster: Cluster, pod: K8sPod, deployment: K8sDeployment | un
     case "Unknown":
       return "Node unreachable: kubelet stopped reporting";
   }
+}
+
+/**
+ * A Deployment row's one-line version of the FailedScheduling message, built
+ * from the same per-node counts so the two can't disagree. The control-plane
+ * taint is left out: it is in nearly every message and is never the
+ * player's problem.
+ */
+function pendingSummary(f: SchedulingFailureCounts): string {
+  // A worker has room again (a pod was just reaped): the next pass binds it.
+  if (f.fits > 0) return "Pending: waiting for the scheduler";
+  const full = f.cpu + f.memory;
+  const parts = [
+    f.unreachable > 0 ? `${f.unreachable} NotReady` : "",
+    f.cordoned > 0 ? `${f.cordoned} cordoned` : "",
+    full > 0 ? `${full} full` : "",
+  ].filter(Boolean);
+  if (parts.length > 1) return `Pending: ${parts.join(", ")}`;
+  if (full > 0) return "Pending: no node has room";
+  if (f.cordoned > 0) return "Pending: all workers cordoned";
+  if (f.unreachable > 0) return "Pending: no Ready worker";
+  return "Pending: no worker nodes";
 }
 
 function refView(kind: EnvRefView["kind"], ref: KeyRef, broken: boolean): EnvRefView {
@@ -251,10 +286,9 @@ export function buildBlueprintModel(cluster: Cluster): BlueprintModel {
     .filter((p) => !p.nodeName)
     .sort((a, b) => a.createdAtTick - b.createdAtTick || (a.uid < b.uid ? -1 : 1));
 
-  // Which resource is blocking the queue (FailedScheduling wording).
-  const pendingMsgs = cluster.pods
-    .filter((p) => p.phase === "Pending" && !p.nodeName)
-    .map((p) => schedulingFailureMessage(cluster, p));
+  // Which resource is blocking the queue (the scheduler's own reasons).
+  const unscheduled = cluster.pods.filter((p) => p.phase === "Pending" && !p.nodeName);
+  const blockers = unscheduled.map((p) => schedulingFailureCounts(cluster, p));
 
   const nodeView = (name: string): NodeView => {
     const n = cluster.nodes.find((x) => x.name === name)!;
@@ -262,13 +296,13 @@ export function buildBlueprintModel(cluster: Cluster): BlueprintModel {
     const ready = n.status === "Ready";
     const silentFor = !ready && n.notReadySinceTick !== undefined ? cluster.tick - n.notReadySinceTick : null;
     let pressure: NodeView["pressure"] = null;
-    if (ready && !n.cordoned && n.roles === "worker" && pendingMsgs.length > 0) {
-      const cpuFull = pendingMsgs.some((m) => m.includes("Insufficient cpu"));
-      const memFull = pendingMsgs.some((m) => m.includes("Insufficient memory"));
+    // Cordoned and NotReady nodes turn pods away for other reasons: never "full".
+    if (ready && !n.cordoned && n.roles === "worker" && unscheduled.length > 0) {
+      const cpuFull = blockers.some((f) => f.cpu > 0);
+      const memFull = blockers.some((f) => f.memory > 0);
       const free = (cap: number, used: number) => cap - used;
-      const smallestPending = cluster.pods.filter((p) => p.phase === "Pending" && !p.nodeName);
-      const minCpu = Math.min(...smallestPending.map((p) => p.cpu));
-      const minMem = Math.min(...smallestPending.map((p) => p.memory));
+      const minCpu = Math.min(...unscheduled.map((p) => p.cpu));
+      const minMem = Math.min(...unscheduled.map((p) => p.memory));
       if (cpuFull && free(n.cpuCapacity, use.cpu) < minCpu) pressure = "cpu";
       else if (memFull && free(n.memCapacity, use.mem) < minMem) pressure = "memory";
     }
@@ -277,9 +311,9 @@ export function buildBlueprintModel(cluster: Cluster): BlueprintModel {
       role: n.roles,
       ready,
       cordoned: n.cordoned,
-      cpuUsed: use.cpu,
+      cpuRequested: use.cpu,
       cpuCap: n.cpuCapacity,
-      memUsed: use.mem,
+      memRequested: use.mem,
       memCap: n.memCapacity,
       silentFor,
       evictIn: silentFor === null ? null : Math.max(0, EVICT_AFTER - silentFor),
@@ -311,8 +345,9 @@ export function buildBlueprintModel(cluster: Cluster): BlueprintModel {
     if (count("CrashLoopBackOff")) issues.push({ severity: "error", text: "CrashLoopBackOff: check kubectl logs" });
     if (pods.some((p) => p.phase === "Running" && !p.ready) && issue.probeBroken && d.probePort !== undefined)
       issues.push({ severity: "warn", text: `readiness probe :${d.probePort} refused` });
-    if (count("Pending") && pods.some((p) => p.reason?.startsWith("FailedScheduling")))
-      issues.push({ severity: "warn", text: "Pending: no node has room" });
+    // Shown once the scheduler has reported FailedScheduling (as describe pod does).
+    const stuck = cluster.pods.find((p) => p.owner === d.name && p.phase === "Pending" && p.phaseTicks >= FAILED_SCHEDULING_AFTER);
+    if (stuck) issues.push({ severity: "warn", text: pendingSummary(schedulingFailureCounts(cluster, stuck)) });
 
     return {
       name: d.name,
@@ -404,7 +439,8 @@ export function buildBlueprintModel(cluster: Cluster): BlueprintModel {
   }
 
   /* -------- Registry, control plane activity, events -------- */
-  const pulling = podViews.filter((p) => p.phase === "ContainerCreating");
+  // First starts only: a restarting container's image is already on its node.
+  const pulling = podViews.filter((p) => p.phase === "ContainerCreating" && !isRestarting(p));
   const pullFailed = podViews.filter((p) => p.phase === "ImagePullBackOff");
   // Keys stay stable as newer events arrive (so only the new line animates);
   // identical lines in the same tick are told apart by a counter.
@@ -439,7 +475,8 @@ export function buildBlueprintModel(cluster: Cluster): BlueprintModel {
       cluster.services.length +
       cluster.configMaps.length +
       cluster.secrets.length,
-    reconciling: podViews.some((p) => p.phase === "Pending" || p.phase === "ContainerCreating" || p.phase === "Terminating"),
+    // A crash-loop restart is the kubelet's job alone: no controller is busy.
+    reconciling: podViews.some((p) => p.phase === "Pending" || (p.phase === "ContainerCreating" && !isRestarting(p)) || p.phase === "Terminating"),
     events,
     pullingNodes: [...new Set(pulling.map((p) => p.nodeName).filter((n): n is string => !!n))],
     pullFailedNodes: [...new Set(pullFailed.map((p) => p.nodeName).filter((n): n is string => !!n))],

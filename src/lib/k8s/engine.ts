@@ -189,6 +189,30 @@ export function readyPodsOf(cluster: Cluster, deployment: string): K8sPod[] {
   return livePodsOf(cluster, deployment).filter((p) => p.ready);
 }
 
+/** True when the pod's node is Ready, so its kubelet answers the api-server. */
+export function kubeletReachable(cluster: Cluster, pod: K8sPod): boolean {
+  return cluster.nodes.find((n) => n.name === pod.nodeName)?.status === "Ready";
+}
+
+/**
+ * The pod `kubectl logs deployment/<name>` reads. Real kubectl sorts the
+ * candidates (podutils.ByLogging): scheduled first, then phase Running, then
+ * Ready, then most restarts, then oldest. A pod whose node is NotReady sorts
+ * after every pod on a Ready node: its kubelet can't serve logs (real
+ * Kubernetes also marks such pods not Ready).
+ */
+export function podForLogs(cluster: Cluster, deployment: string): K8sPod | undefined {
+  const where = (p: K8sPod) => (!p.nodeName ? 2 : kubeletReachable(cluster, p) ? 0 : 1);
+  // The pod's phase as the api-server reports it: a crash-looping pod is still Running.
+  const phase = (p: K8sPod) => (p.phase === "Running" || p.phase === "CrashLoopBackOff" ? 0 : p.phase === "Unknown" ? 1 : 2);
+  return livePodsOf(cluster, deployment)
+    .map((p, i) => ({ p, key: [where(p), phase(p), p.ready ? 0 : 1, -p.restarts, p.createdAtTick, i] }))
+    .sort((a, b) => {
+      const k = a.key.findIndex((v, j) => v !== b.key[j]);
+      return k < 0 ? 0 : a.key[k] - b.key[k];
+    })[0]?.p;
+}
+
 export function nodeUsage(cluster: Cluster, nodeName: string) {
   let cpu = 0;
   let mem = 0;
@@ -305,26 +329,44 @@ function schedulable(cluster: Cluster, pod: K8sPod, node: K8sNode): boolean {
   );
 }
 
-/** Why no node can take this pod, in the real scheduler's wording. */
-export function schedulingFailureMessage(cluster: Cluster, pod: K8sPod): string {
-  let controlPlane = 0;
-  let unreachable = 0;
-  let cordoned = 0;
-  let cpu = 0;
-  let mem = 0;
+/**
+ * Why each node turns this pod away, one reason per node (the first that
+ * applies, in this order). Worker nodes that would take it are in `fits`.
+ */
+export interface SchedulingFailureCounts {
+  controlPlane: number;
+  /** NotReady: the `node.kubernetes.io/unreachable` taint. */
+  unreachable: number;
+  /** Cordoned: `spec.unschedulable`. */
+  cordoned: number;
+  cpu: number;
+  memory: number;
+  fits: number;
+}
+
+/** The per-node reasons behind `schedulingFailureMessage`. */
+export function schedulingFailureCounts(cluster: Cluster, pod: K8sPod): SchedulingFailureCounts {
+  const counts: SchedulingFailureCounts = { controlPlane: 0, unreachable: 0, cordoned: 0, cpu: 0, memory: 0, fits: 0 };
   for (const n of cluster.nodes) {
-    if (n.roles === "control-plane") controlPlane++;
-    else if (n.status !== "Ready") unreachable++;
-    else if (n.cordoned) cordoned++;
+    if (n.roles === "control-plane") counts.controlPlane++;
+    else if (n.status !== "Ready") counts.unreachable++;
+    else if (n.cordoned) counts.cordoned++;
     else {
       const use = nodeUsage(cluster, n.name);
-      if (use.cpu + pod.cpu > n.cpuCapacity) cpu++;
-      else if (use.mem + pod.memory > n.memCapacity) mem++;
+      if (use.cpu + pod.cpu > n.cpuCapacity) counts.cpu++;
+      else if (use.mem + pod.memory > n.memCapacity) counts.memory++;
+      else counts.fits++;
     }
   }
+  return counts;
+}
+
+/** Why no node can take this pod, in the real scheduler's wording. */
+export function schedulingFailureMessage(cluster: Cluster, pod: K8sPod): string {
+  const { controlPlane, unreachable, cordoned, cpu, memory } = schedulingFailureCounts(cluster, pod);
   const reasons: string[] = [];
   if (cpu) reasons.push(`${cpu} Insufficient cpu`);
-  if (mem) reasons.push(`${mem} Insufficient memory`);
+  if (memory) reasons.push(`${memory} Insufficient memory`);
   if (controlPlane) reasons.push(`${controlPlane} node(s) had untolerated taint {node-role.kubernetes.io/control-plane: }`);
   if (unreachable) reasons.push(`${unreachable} node(s) had untolerated taint {node.kubernetes.io/unreachable: }`);
   if (cordoned) reasons.push(`${cordoned} node(s) were unschedulable`);
