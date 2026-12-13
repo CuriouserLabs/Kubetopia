@@ -53,9 +53,12 @@ export interface NodeView {
   role: "control-plane" | "worker";
   ready: boolean;
   cordoned: boolean;
-  cpuUsed: number;
+  /** Sum of its pods' resource REQUESTS, as `kubectl get nodes` and the
+   *  scheduler count them. Kubetopia has no live usage (`kubectl top`). */
+  cpuRequested: number;
+  /** Allocatable. */
   cpuCap: number;
-  memUsed: number;
+  memRequested: number;
   memCap: number;
   /** Ticks since the kubelet stopped posting status (NotReady only). */
   silentFor: number | null;
@@ -300,9 +303,9 @@ export function buildBlueprintModel(cluster: Cluster): BlueprintModel {
       role: n.roles,
       ready,
       cordoned: n.cordoned,
-      cpuUsed: use.cpu,
+      cpuRequested: use.cpu,
       cpuCap: n.cpuCapacity,
-      memUsed: use.mem,
+      memRequested: use.mem,
       memCap: n.memCapacity,
       silentFor,
       evictIn: silentFor === null ? null : Math.max(0, EVICT_AFTER - silentFor),

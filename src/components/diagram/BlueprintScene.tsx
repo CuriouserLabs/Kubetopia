@@ -159,9 +159,9 @@ export default function BlueprintScene() {
                 box={layout.nodes[i]}
                 ready={n.ready}
                 cordoned={n.cordoned}
-                cpuUsed={n.cpuUsed}
+                cpuRequested={n.cpuRequested}
                 cpuCap={n.cpuCap}
-                memUsed={n.memUsed}
+                memRequested={n.memRequested}
                 memCap={n.memCap}
                 silentFor={n.silentFor}
                 evictIn={n.evictIn}
