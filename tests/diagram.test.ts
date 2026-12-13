@@ -239,6 +239,44 @@ console.log("\n— Failure modes —");
     pass("truthfulness: crash shown only once kubectl would show it");
 }
 {
+  // Issue #50: first-shift's crash loop. A restart reuses the image already on the node.
+  const c = LEVELS.find((x) => x.slug === "first-shift")!.buildCluster();
+  const restarting = () => c.pods.filter((p) => p.owner === "bakery-web" && p.phase === "ContainerCreating" && p.restarts >= 2);
+  for (let i = 0; i < 40 && restarting().length === 0; i++) engineTick(c);
+  const m = buildBlueprintModel(c);
+  const l = layoutBlueprint(m, { width: 1200, topInset: HUD });
+  const pod = restarting()[0];
+  const view = m.workers.flatMap((w) => w.pods).find((p) => p.uid === pod?.uid);
+  const firstStarts = c.pods.filter((p) => p.phase === "ContainerCreating" && p.restarts === 0).length;
+  if (
+    check(!!pod && firstStarts === 0, "a bakery-web pod is restarting, and no pod is starting for the first time") &&
+    check(view?.reason === `Restarting container (restart ${pod?.restarts})`, `the restarting pod says so (got "${view?.reason}")`) &&
+    check(m.registry.pulling === 0 && m.pullingNodes.length === 0, "a restart is not counted as a pull") &&
+    check(l.wires.registryBeams.length === 0, "a restart draws no registry beam") &&
+    check(!m.reconciling, "a restart does not busy the controllers")
+  )
+    pass("crash-loop restart → restart count, no pull, no registry beam");
+}
+{
+  const c = baseCluster();
+  c.registry["ghost:1.0"] = { exists: false };
+  c.deployments.push(makeDeployment("web", { replicas: 1, image: "web:1.0" }), makeDeployment("ghost", { replicas: 1, image: "ghost:1.0" }));
+  engineTick(c); // both pods are scheduled and start pulling
+  const pulling = buildBlueprintModel(c);
+  const web = pulling.workers.flatMap((w) => w.pods).find((p) => p.owner === "web");
+  run(c, 4);
+  const failed = buildBlueprintModel(c);
+  const beams = layoutBlueprint(failed, { width: 1200, topInset: HUD }).wires.registryBeams;
+  const ghostNode = c.pods.find((p) => p.owner === "ghost")?.nodeName;
+  if (
+    check(pulling.registry.pulling === 2 && web?.reason === "Pulling image web:1.0", "a brand-new pod still counts as pulling") &&
+    check(c.pods.find((p) => p.owner === "ghost")?.phase === "ImagePullBackOff", "an image that doesn't exist fails to pull") &&
+    check(failed.pullFailedNodes.includes(ghostNode ?? "?"), "the failed pull is on its node") &&
+    check(beams.some((b) => b.node === ghostNode && b.failed), "the failed pull draws the red registry beam")
+  )
+    pass("first start → pull; missing image → ImagePullBackOff, red registry beam");
+}
+{
   const c = baseCluster();
   c.deployments.push(makeDeployment("web", { replicas: 4, image: "web:1.0" }));
   run(c, 8);
