@@ -183,6 +183,12 @@ export function assignMonograms(names: string[]): Map<string, string> {
   return out;
 }
 
+/**
+ * A container coming back after a crash, not a pod's first start. Every image
+ * change rolls out new pods (restarts 0), so a restart never needs a pull.
+ */
+const isRestarting = (pod: { phase: PodPhase; restarts: number }) => pod.phase === "ContainerCreating" && pod.restarts > 0;
+
 function podReason(cluster: Cluster, pod: K8sPod, deployment: K8sDeployment | undefined): string | null {
   switch (pod.phase) {
     case "Pending":
@@ -190,7 +196,9 @@ function podReason(cluster: Cluster, pod: K8sPod, deployment: K8sDeployment | un
         ? `FailedScheduling: ${schedulingFailureMessage(cluster, pod)}`
         : "Waiting for the scheduler";
     case "ContainerCreating":
-      return `Pulling image ${pod.image}`;
+      // The engine restarts a crashed container through ContainerCreating, but
+      // its image is already on the node ("already present on machine").
+      return isRestarting(pod) ? `Restarting container (restart ${pod.restarts})` : `Pulling image ${pod.image}`;
     case "ImagePullBackOff":
       return `Failed to pull image "${pod.image}": not found in registry`;
     case "CreateContainerConfigError":
@@ -431,7 +439,8 @@ export function buildBlueprintModel(cluster: Cluster): BlueprintModel {
   }
 
   /* -------- Registry, control plane activity, events -------- */
-  const pulling = podViews.filter((p) => p.phase === "ContainerCreating");
+  // First starts only: a restarting container's image is already on its node.
+  const pulling = podViews.filter((p) => p.phase === "ContainerCreating" && !isRestarting(p));
   const pullFailed = podViews.filter((p) => p.phase === "ImagePullBackOff");
   // Keys stay stable as newer events arrive (so only the new line animates);
   // identical lines in the same tick are told apart by a counter.
@@ -466,7 +475,8 @@ export function buildBlueprintModel(cluster: Cluster): BlueprintModel {
       cluster.services.length +
       cluster.configMaps.length +
       cluster.secrets.length,
-    reconciling: podViews.some((p) => p.phase === "Pending" || p.phase === "ContainerCreating" || p.phase === "Terminating"),
+    // A crash-loop restart is the kubelet's job alone: no controller is busy.
+    reconciling: podViews.some((p) => p.phase === "Pending" || (p.phase === "ContainerCreating" && !isRestarting(p)) || p.phase === "Terminating"),
     events,
     pullingNodes: [...new Set(pulling.map((p) => p.nodeName).filter((n): n is string => !!n))],
     pullFailedNodes: [...new Set(pullFailed.map((p) => p.nodeName).filter((n): n is string => !!n))],
