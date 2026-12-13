@@ -8,6 +8,12 @@
 # The Firebase web config is compiled in with safe public defaults
 # (see src/lib/firebase/client.ts), so no env vars are required here.
 # NEXT_PUBLIC_SITE_URL keeps canonical URLs/sitemap on the production domain.
+#
+# Node.js version: this file has no setting for it. The build (Google Cloud
+# buildpacks) reads `engines.node` in package.json, which pins Node 24
+# (firebase 13 needs >=24.12). The backend's runtime, chosen in the Firebase
+# console under App Hosting > Settings, must be compatible with that range:
+# set it to Node.js 24 (nodejs24). A nodejs22 backend fails at build time.
 
 runConfig:
   minInstances: 0

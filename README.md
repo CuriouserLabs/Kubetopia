@@ -101,6 +101,9 @@ three.js is only downloaded once the village is actually shown.
 
 ## Getting started
 
+Requires Node.js 24.12 or later on the 24.x line (`engines.node` in `package.json`; the Firebase SDK
+needs it).
+
 ```bash
 npm install
 npm run dev      # http://localhost:3000
