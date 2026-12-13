@@ -14,7 +14,7 @@
  *    pods, the scheduler binding them, kubelets starting or failing them) is
  *    drawn only when the engine's own events say it happened.
  */
-import { livePodsOf } from "../k8s/engine";
+import { podForLogs } from "../k8s/engine";
 import {
   CM_ALIASES,
   DEPLOY_ALIASES,
@@ -62,7 +62,7 @@ export function clusterLookup(c: Cluster): Lookup {
   return {
     podNode: (name) => pod(name)?.nodeName ?? null,
     podOwner: (name) => pod(name)?.owner ?? null,
-    firstPodOf: (d) => livePodsOf(c, d)[0]?.name ?? null,
+    firstPodOf: (d) => podForLogs(c, d)?.name ?? null,
     podsOf: (d) => c.pods.filter((p) => p.owner === d).map((p) => p.name),
     podsOnNode: (n) => c.pods.filter((p) => p.nodeName === n).map((p) => p.name),
     notReadyNodes: () => c.nodes.filter((n) => n.status === "NotReady").map((n) => n.name),

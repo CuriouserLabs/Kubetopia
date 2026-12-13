@@ -189,6 +189,30 @@ export function readyPodsOf(cluster: Cluster, deployment: string): K8sPod[] {
   return livePodsOf(cluster, deployment).filter((p) => p.ready);
 }
 
+/** True when the pod's node is Ready, so its kubelet answers the api-server. */
+export function kubeletReachable(cluster: Cluster, pod: K8sPod): boolean {
+  return cluster.nodes.find((n) => n.name === pod.nodeName)?.status === "Ready";
+}
+
+/**
+ * The pod `kubectl logs deployment/<name>` reads. Real kubectl sorts the
+ * candidates (podutils.ByLogging): scheduled first, then phase Running, then
+ * Ready, then most restarts, then oldest. A pod whose node is NotReady sorts
+ * after every pod on a Ready node: its kubelet can't serve logs (real
+ * Kubernetes also marks such pods not Ready).
+ */
+export function podForLogs(cluster: Cluster, deployment: string): K8sPod | undefined {
+  const where = (p: K8sPod) => (!p.nodeName ? 2 : kubeletReachable(cluster, p) ? 0 : 1);
+  // The pod's phase as the api-server reports it: a crash-looping pod is still Running.
+  const phase = (p: K8sPod) => (p.phase === "Running" || p.phase === "CrashLoopBackOff" ? 0 : p.phase === "Unknown" ? 1 : 2);
+  return livePodsOf(cluster, deployment)
+    .map((p, i) => ({ p, key: [where(p), phase(p), p.ready ? 0 : 1, -p.restarts, p.createdAtTick, i] }))
+    .sort((a, b) => {
+      const k = a.key.findIndex((v, j) => v !== b.key[j]);
+      return k < 0 ? 0 : a.key[k] - b.key[k];
+    })[0]?.p;
+}
+
 export function nodeUsage(cluster: Cluster, nodeName: string) {
   let cpu = 0;
   let mem = 0;
