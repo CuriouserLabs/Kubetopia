@@ -8,6 +8,7 @@ import {
   classifyEvent,
   clusterLookup,
   planEffects,
+  reactionDelay,
   startApplyTrace,
   startTrace,
   WRITE_LANDS_MS,
@@ -46,6 +47,10 @@ export function useBlueprintActivity() {
     let nextId = 1;
     let seq = 0;
     let current: Trace | null = null;
+    // When the latest write reaches etcd (performance.now() ms). The engine
+    // ticks every second, so the cluster's reaction usually arrives while the
+    // write packet is still travelling: it waits until then.
+    let writeLandsAt = 0;
 
     const seed = (s: GameState) => {
       events = s.cluster?.events ?? null;
@@ -85,8 +90,12 @@ export function useBlueprintActivity() {
         .filter((ev) => ev?.mutate)
         .map((ev) => ev?.title ?? "Incident");
       const applied = !!prev.editor && !s.editor && evs.some((e) => e.kind === "applied");
+      const now = performance.now();
+      const batch = { commands, events: evs, incidents, applied, reactAfter: Math.max(0, writeLandsAt - now) };
+      const hold = reactionDelay(batch);
+      if (applied || commands.some((c) => c.cls === "write")) writeLandsAt = now + WRITE_LANDS_MS;
 
-      const specs = planEffects({ commands, events: evs, incidents, applied }, lookup).map((spec) => ({ ...spec, id: nextId++ }));
+      const specs = planEffects(batch, lookup).map((spec) => ({ ...spec, id: nextId++ }));
       if (specs.length > 0) {
         setEffects((list) => {
           const admitted = admitEffects(list.length, specs, EFFECT_CAP);
@@ -98,10 +107,7 @@ export function useBlueprintActivity() {
       const lastCommand = commands[commands.length - 1];
       if (lastCommand) next = startTrace(++seq, lastCommand, lookup);
       if (applied && prev.editor) next = startApplyTrace(++seq, prev.editor.title, evs);
-      if (next && evs.length > 0) {
-        const landed = commands.some((c) => c.cls === "write") || applied;
-        next = advanceTrace(next, evs, lookup, landed ? WRITE_LANDS_MS : 0);
-      }
+      if (next && evs.length > 0) next = advanceTrace(next, evs, lookup, hold);
       if (next !== current) {
         current = next;
         setTrace(next);

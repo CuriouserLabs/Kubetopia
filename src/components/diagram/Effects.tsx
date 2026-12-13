@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { LEG_MS, type ObjectRef, type Organ, type PathRef } from "@/lib/diagram/activity";
-import { cubic, hexPoints, type Pt, type Rect } from "@/lib/diagram/geometry";
+import { hexPoints, type Pt, type Rect } from "@/lib/diagram/geometry";
 import { HEX_R, type BlueprintLayout } from "@/lib/diagram/layout";
 import type { BlueprintModel } from "@/lib/diagram/model";
 import { fit } from "./svgText";
@@ -165,17 +165,21 @@ function body(e: LiveEffect, r: Resolver): ReactNode {
     }
 
     case "beam": {
+      // The scheduler never talks to a node: it posts a Binding to the
+      // api-server, and the node's kubelet sees its new pod by watching the
+      // api-server. So the beam rides scheduler → api-server (the bus, run
+      // backwards), then api-server → node (the kubelet's own line, backwards).
       const node = r.layout.nodes.find((n) => n.name === e.node);
       if (!node) return null;
-      const s = r.layout.organs.scheduler;
-      const from = { x: s.x, y: s.y + r.layout.organs.r };
-      const to = { x: node.x + node.w / 2, y: node.y };
-      const d = cubic(from, { x: from.x, y: from.y + 110 }, { x: to.x, y: to.y - 130 }, to);
+      const toApi = r.layout.wires.bus.scheduler;
+      const toNode = node.heartbeat;
       return (
         <>
-          <path d={d} pathLength={1} className="bp-fx-beam" style={at(t0)} />
-          <Packet d={d} reverse={false} tone={e.tone} delay={t0} />
-          {e.mark && <MarkChip x={to.x + 26} y={to.y - 10} text={e.mark} delay={t0 + 300} />}
+          <path d={toApi} pathLength={1} className="bp-fx-beam bp-fx-beam--rev" style={at(t0)} />
+          <Packet d={toApi} reverse tone={e.tone} delay={t0} />
+          <path d={toNode} pathLength={1} className="bp-fx-beam bp-fx-beam--rev" style={at(t0 + LEG_MS)} />
+          <Packet d={toNode} reverse tone={e.tone} delay={t0 + LEG_MS} />
+          {e.mark && <MarkChip x={node.x + node.w / 2 + 26} y={node.y - 10} text={e.mark} delay={t0 + LEG_MS * 2} />}
         </>
       );
     }

@@ -295,6 +295,7 @@ export type EffectSpec = Timing &
     | { type: "packet"; legs: Leg[] }
     | { type: "organ"; organ: Organ; tone: Tone; mark: string | null }
     | { type: "focus"; target: ObjectRef; tone: Tone; mark: string | null }
+    /** The scheduler binding pods to a node: drawn via the api-server, never straight to the node. */
     | { type: "beam"; node: string; tone: Tone; mark: string | null }
     | { type: "wave"; pods: string[]; tone: Tone }
     | { type: "draw"; target: ObjectRef; tone: Tone; mark: string }
@@ -307,6 +308,8 @@ export type EffectSpec = Timing &
 export const LEG_MS = 420;
 /** When a write lands in etcd: the cluster's reaction is drawn after it. */
 export const WRITE_LANDS_MS = LEG_MS * 2 + 80;
+/** A scheduler beam: scheduler → api-server, api-server → the node's kubelet, then its "×N" chip. */
+export const BEAM_MS = LEG_MS * 2 + 1300;
 /** Pod-level pings per batch; the rest are summarised by waves and organs. */
 const MAX_POD_PINGS = 8;
 
@@ -400,6 +403,18 @@ export interface ActivityBatch {
   incidents: string[];
   /** The YAML editor applied in this batch (its write is drawn like a command). */
   applied: boolean;
+  /**
+   * ms before the cluster's reaction may be drawn: an earlier write may still
+   * be on its way to etcd (the engine ticks every second, a write takes
+   * WRITE_LANDS_MS to land), and nothing reacts to a write before it lands.
+   */
+  reactAfter?: number;
+}
+
+/** When this batch's reaction may start: after its own write, or an earlier one still in flight. */
+export function reactionDelay(batch: Pick<ActivityBatch, "commands" | "applied" | "reactAfter">): number {
+  const writes = batch.applied || batch.commands.some((c) => c.cls === "write");
+  return Math.max(writes ? WRITE_LANDS_MS : 0, Math.round(batch.reactAfter ?? 0));
 }
 
 /**
@@ -410,35 +425,40 @@ export interface ActivityBatch {
  */
 export function planEffects(batch: ActivityBatch, lookup: Lookup): EffectSpec[] {
   const out: EffectSpec[] = [];
-  let writes = false;
-  for (const cmd of batch.commands) {
-    out.push(...commandEffects(cmd, lookup, LEG_MS));
-    if (cmd.cls === "write") writes = true;
-  }
-  if (batch.applied) {
-    out.push(...APPLY_PACKET);
-    writes = true;
-  }
-  // The cluster reacts once the write has landed in etcd.
-  const at = writes ? WRITE_LANDS_MS : 0;
+  for (const cmd of batch.commands) out.push(...commandEffects(cmd, lookup, LEG_MS));
+  if (batch.applied) out.push(...APPLY_PACKET);
+  // The cluster reacts once the write (this batch's, or an earlier one still
+  // in flight) has landed in etcd.
+  const at = reactionDelay(batch);
   const evs = batch.events;
   const of = (kind: EventKind) => evs.filter((e) => e.kind === kind);
   const named = (e: EventActivity) => e.object?.name ?? "";
 
-  // controller-manager: pods created (one pulse, "+N" on the queue).
+  // controller-manager: pods created ("+N", also on the queue) and pods it
+  // removes ("−N"): a scale-down, or a rollout stopping the old pods. A pod
+  // deleted by kubectl or a drain is stopped by its kubelet, not a controller.
   const created = of("pod-created");
-  if (created.length > 0) {
-    out.push({ type: "organ", organ: "controllers", tone: "teal", mark: `+${created.length}`, delay: at, life: 1300 });
-    out.push({ type: "organ", organ: "queue", tone: "teal", mark: `+${created.length}`, delay: at + 150, life: 1300 });
+  const rolledOut = new Set(of("rollout").map(named));
+  const tickOnly = batch.commands.length === 0 && batch.incidents.length === 0 && !batch.applied;
+  const removed = of("stopping").filter((e) => {
+    const owner = lookup.podOwner(named(e));
+    return !!owner && (rolledOut.has(owner) || tickOnly);
+  });
+  if (created.length > 0 || removed.length > 0) {
+    const mark = [created.length > 0 ? `+${created.length}` : "", removed.length > 0 ? `−${removed.length}` : ""].filter(Boolean).join(" ");
+    out.push({ type: "organ", organ: "controllers", tone: created.length > 0 ? "teal" : "amber", mark, delay: at, life: 1300 });
   }
+  if (created.length > 0) out.push({ type: "organ", organ: "queue", tone: "teal", mark: `+${created.length}`, delay: at + 150, life: 1300 });
 
-  // scheduler: one beam per node, "×N" when it bound several pods there.
+  // scheduler: it binds pods THROUGH the api-server (a Binding), and each
+  // kubelet learns of its new pods by watching the api-server. One beam per
+  // node, "×N" when it bound several pods there.
   const scheduled = of("scheduled");
   if (scheduled.length > 0) {
     out.push({ type: "organ", organ: "scheduler", tone: "indigo", mark: null, delay: at, life: 900 });
     const perNode = new Map<string, number>();
     for (const e of scheduled) if (e.detail) perNode.set(e.detail, (perNode.get(e.detail) ?? 0) + 1);
-    for (const [node, n] of perNode) out.push({ type: "beam", node, tone: "indigo", mark: n > 1 ? `×${n}` : null, delay: at + 120, life: 1200 });
+    for (const [node, n] of perNode) out.push({ type: "beam", node, tone: "indigo", mark: n > 1 ? `×${n}` : null, delay: at + 120, life: BEAM_MS });
   }
   if (of("failed-scheduling").length > 0) {
     out.push({ type: "organ", organ: "scheduler", tone: "red", mark: "✗", delay: at, life: 1300 });
@@ -582,28 +602,68 @@ export interface TraceHop {
   delay: number;
 }
 
+/**
+ * Hops appear in the order the cluster proves them, which is causal order:
+ *
+ *   scale up       api-server › etcd ✎ › controller-mgr › scheduler › kubelet starting/✓
+ *   scale down     api-server › etcd ✎ › controller-mgr › kubelet stopping
+ *   set image,     api-server › etcd ✎ › controller-mgr › kubelet stopping › scheduler › kubelet ✓
+ *   rollout          (Recreate: the controller stops the old pods, then creates the new ones)
+ *   delete pod,    api-server › etcd ✎ › kubelet stopping › controller-mgr › scheduler › kubelet ✓
+ *   drain            (kubectl asks the api-server; the kubelet stops the pod; its controller replaces it)
+ *
+ * Stopping and starting are separate hops, so the kubelet that starts the new
+ * pods is never shown before the controller that created them.
+ */
 export interface Trace {
   seq: number;
   label: string;
   cls: CommandClass;
   hops: TraceHop[];
-  /** Objects whose later events belong to this command. */
-  follow: { deployments: string[]; pods: string[]; nodes: string[] };
+  /**
+   * Objects whose later events belong to this command. `created`: the pods
+   * its controllers created; only THEIR scheduling and kubelet news counts
+   * (not what older pods of the same Deployment happen to be doing).
+   */
+  follow: { deployments: string[]; pods: string[]; nodes: string[]; created: string[] };
+  /** Pods are removed by a controller (scale, set image, rollout, apply), not by kubectl directly (delete, drain). */
+  byController: boolean;
+  /** The kubelets starting the created pods, and how that went. */
   kubelet: { nodes: string[]; verdict: "" | "ok" | "bad"; reason: string };
+  /** The kubelets stopping pods. */
+  stopping: { nodes: string[] };
 }
 
 const SEVERITY = { "": 0, ok: 1, bad: 2 } as const;
 
+const where = (nodes: string[]) => (nodes.length > 0 ? `@${nodes[0]}${nodes.length > 1 ? ` +${nodes.length - 1}` : ""}` : "");
+
 function kubeletHop(t: Trace["kubelet"], delay: number): TraceHop {
-  const where = t.nodes.length > 0 ? `@${t.nodes[0]}${t.nodes.length > 1 ? ` +${t.nodes.length - 1}` : ""}` : "";
-  const verdict = t.verdict === "ok" ? " ✓" : t.verdict === "bad" ? ` ✗ ${t.reason}` : "";
-  return { key: "kubelet", label: `kubelet${where}${verdict}`, tone: t.verdict === "bad" ? "red" : t.verdict === "ok" ? "green" : "sky", delay };
+  const verdict = t.verdict === "ok" ? " ✓" : t.verdict === "bad" ? ` ✗ ${t.reason}` : " starting";
+  return { key: "kubelet", label: `kubelet${where(t.nodes)}${verdict}`, tone: t.verdict === "bad" ? "red" : t.verdict === "ok" ? "green" : "sky", delay };
 }
+
+function stopHop(t: Trace["stopping"], delay: number): TraceHop {
+  return { key: "stop", label: `kubelet${where(t.nodes)} stopping`, tone: "slate", delay };
+}
+
+const CTRL_HOP = (delay: number): TraceHop => ({ key: "ctrl", label: "controller-mgr", tone: "teal", delay });
+
+const emptyTrace = (seq: number, label: string, cls: CommandClass): Trace => ({
+  seq,
+  label,
+  cls,
+  hops: [],
+  follow: { deployments: [], pods: [], nodes: [], created: [] },
+  byController: false,
+  kubelet: { nodes: [], verdict: "", reason: "" },
+  stopping: { nodes: [] },
+});
 
 /** Start the breadcrumb for a console command. */
 export function startTrace(seq: number, cmd: CommandActivity, lookup: Lookup): Trace {
   const api = (tone: Tone = "sky"): TraceHop => ({ key: "api", label: tone === "red" ? "api-server ✗" : "api-server", tone, delay: LEG_MS });
-  const base: Trace = { seq, label: cmd.label, cls: cmd.cls, hops: [], follow: { deployments: [], pods: [], nodes: [] }, kubelet: { nodes: [], verdict: "", reason: "" } };
+  const base = emptyTrace(seq, cmd.label, cmd.cls);
   switch (cmd.cls) {
     case "invalid":
       return { ...base, hops: [{ key: "kubectl", label: "✗ never sent: kubectl refused it", tone: "red", delay: 0 }] };
@@ -621,7 +681,7 @@ export function startTrace(seq: number, cmd: CommandActivity, lookup: Lookup): T
       return { ...base, hops: [api(), { key: "etcd", label: "etcd", tone: "sky", delay: LEG_MS * 2 }] };
     }
     case "write": {
-      const follow: Trace["follow"] = { deployments: [], pods: [], nodes: [] };
+      const follow: Trace["follow"] = { deployments: [], pods: [], nodes: [], created: [] };
       const t = cmd.target;
       if (t?.kind === "deployment") follow.deployments.push(t.name);
       if (t?.kind === "pod") {
@@ -637,7 +697,9 @@ export function startTrace(seq: number, cmd: CommandActivity, lookup: Lookup): T
           if (owner && !follow.deployments.includes(owner)) follow.deployments.push(owner);
         }
       }
-      return { ...base, follow, hops: [api(), { key: "etcd", label: "etcd ✎", tone: "amber", delay: LEG_MS * 2 }] };
+      // scale / set image / rollout change the Deployment: its controllers do the rest.
+      const byController = t?.kind === "deployment";
+      return { ...base, follow, byController, hops: [api(), { key: "etcd", label: "etcd ✎", tone: "amber", delay: LEG_MS * 2 }] };
     }
   }
 }
@@ -646,20 +708,19 @@ export function startTrace(seq: number, cmd: CommandActivity, lookup: Lookup): T
 export function startApplyTrace(seq: number, label: string, events: EventActivity[]): Trace {
   const deployments = events.filter((e) => e.kind === "applied" && e.object?.kind === "deployment").map((e) => e.object!.name);
   return {
-    seq,
-    label,
-    cls: "write",
+    ...emptyTrace(seq, label, "write"),
     hops: [
       { key: "api", label: "api-server", tone: "sky", delay: LEG_MS },
       { key: "etcd", label: "etcd ✎", tone: "amber", delay: LEG_MS * 2 },
     ],
-    follow: { deployments, pods: [], nodes: [] },
-    kubelet: { nodes: [], verdict: "", reason: "" },
+    follow: { deployments, pods: [], nodes: [], created: [] },
+    // An applied Deployment is rolled out by its controller.
+    byController: true,
   };
 }
 
-const KUBELET_NEWS: Partial<Record<EventKind, { verdict: "ok" | "bad" | ""; reason: string }>> = {
-  stopping: { verdict: "", reason: "" },
+/** What a kubelet reports about a pod it is starting. */
+const KUBELET_NEWS: Partial<Record<EventKind, { verdict: "ok" | "bad"; reason: string }>> = {
   "probe-passed": { verdict: "ok", reason: "" },
   "probe-failed": { verdict: "bad", reason: "probe" },
   backoff: { verdict: "bad", reason: "crash" },
@@ -669,22 +730,30 @@ const KUBELET_NEWS: Partial<Record<EventKind, { verdict: "ok" | "bad" | ""; reas
 
 /**
  * Light the hops that this batch of events proves happened because of the
- * traced command: controller-manager created its pods, the scheduler bound
- * them, kubelets stopped / started / failed them. Returns the same object
- * when nothing changed.
+ * traced command: controller-manager removed or created its pods, kubelets
+ * stopped the old ones, the scheduler bound the new ones and kubelets started
+ * (or failed) them. `delay` holds this batch's hops until the write has
+ * landed in etcd. Returns the same object when nothing changed.
  */
 export function advanceTrace(trace: Trace, events: EventActivity[], lookup: Lookup, delay = 0): Trace {
   if (trace.cls !== "write") return trace;
-  const follow = { deployments: [...trace.follow.deployments], pods: [...trace.follow.pods], nodes: [...trace.follow.nodes] };
-  const related = (pod: string) => {
+  const follow = {
+    deployments: [...trace.follow.deployments],
+    pods: [...trace.follow.pods],
+    nodes: [...trace.follow.nodes],
+    created: [...trace.follow.created],
+  };
+  /** A pod this command stops: one it named, one on a drained node, or (via its controller) one of its Deployment's. */
+  const affected = (pod: string) => {
     if (follow.pods.includes(pod)) return true;
-    const owner = lookup.podOwner(pod);
-    if (owner && follow.deployments.includes(owner)) return true;
     const node = lookup.podNode(pod);
-    return !!node && follow.nodes.includes(node);
+    if (node && follow.nodes.includes(node)) return true;
+    const owner = lookup.podOwner(pod);
+    return trace.byController && !!owner && follow.deployments.includes(owner);
   };
   const hops = [...trace.hops];
   const kubelet = { ...trace.kubelet, nodes: [...trace.kubelet.nodes] };
+  const stopping = { nodes: [...trace.stopping.nodes] };
   let changed = false;
   const ensure = (hop: TraceHop) => {
     const i = hops.findIndex((h) => h.key === hop.key);
@@ -696,11 +765,27 @@ export function advanceTrace(trace: Trace, events: EventActivity[], lookup: Look
   for (const e of events) {
     const name = e.object?.name ?? "";
     if (e.kind === "pod-created" && e.object?.kind === "deployment" && follow.deployments.includes(name)) {
-      if (e.detail && !follow.pods.includes(e.detail)) follow.pods.push(e.detail);
-      ensure({ key: "ctrl", label: "controller-mgr", tone: "teal", delay });
+      if (e.detail && !follow.created.includes(e.detail)) follow.created.push(e.detail);
+      ensure(CTRL_HOP(delay));
       continue;
     }
-    if (e.object?.kind !== "pod" || !related(name)) continue;
+    if (e.object?.kind !== "pod") continue;
+
+    if (e.kind === "stopping") {
+      if (!affected(name)) continue;
+      // scale down / rollout: the controller decides which pods go.
+      if (trace.byController) ensure(CTRL_HOP(delay));
+      const node = lookup.podNode(name);
+      // An unscheduled pod has no kubelet to stop it; a NotReady node's
+      // kubelet isn't talking, so it didn't do this.
+      if (!node || !lookup.nodeReady(node)) continue;
+      if (!stopping.nodes.includes(node)) stopping.nodes.push(node);
+      ensure(stopHop(stopping, delay));
+      continue;
+    }
+
+    // Scheduling and kubelet news count only for the pods this command led to.
+    if (!follow.created.includes(name)) continue;
     if (e.kind === "scheduled") {
       ensure({ key: "sched", label: "scheduler", tone: "indigo", delay });
       if (e.detail && !kubelet.nodes.includes(e.detail)) kubelet.nodes.push(e.detail);
@@ -710,16 +795,15 @@ export function advanceTrace(trace: Trace, events: EventActivity[], lookup: Look
     } else if (KUBELET_NEWS[e.kind]) {
       const news = KUBELET_NEWS[e.kind]!;
       const node = lookup.podNode(name);
-      // A NotReady node's kubelet isn't talking: it didn't do this.
       if (node && !lookup.nodeReady(node)) continue;
       if (node && !kubelet.nodes.includes(node)) kubelet.nodes.push(node);
       if (SEVERITY[news.verdict] >= SEVERITY[kubelet.verdict]) {
-        kubelet.verdict = news.verdict || kubelet.verdict;
+        kubelet.verdict = news.verdict;
         if (news.verdict === "bad") kubelet.reason = news.reason;
       }
       ensure(kubeletHop(kubelet, delay));
     }
   }
-  if (!changed && follow.pods.length === trace.follow.pods.length) return trace;
-  return { ...trace, hops, follow, kubelet };
+  if (!changed && follow.created.length === trace.follow.created.length) return trace;
+  return { ...trace, hops, follow, kubelet, stopping };
 }

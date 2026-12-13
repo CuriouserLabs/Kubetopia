@@ -21,6 +21,7 @@ import {
   classifyEvent,
   clusterLookup,
   planEffects,
+  reactionDelay,
   startApplyTrace,
   startTrace,
   WRITE_LANDS_MS,
@@ -288,6 +289,32 @@ const only = <T extends EffectSpec["type"]>(specs: EffectSpec[], type: T) => spe
   const applied = planEffects({ ...none, applied: true, events: [ev("applied", "service/web-svc", "created")] }, fakeLookup());
   ok = check(only(applied, "packet").length === 1 && only(applied, "draw")[0]?.delay === WRITE_LANDS_MS, "an editor apply sends a write, then draws the object in") && ok;
 
+  // controller-manager removes pods too (scale-down, rollouts); kubectl delete and drain don't go through it.
+  const ctrlOf = (specs: EffectSpec[]) => only(specs, "organ").filter((o) => o.organ === "controllers");
+  const scaleDown = ctrlOf(planEffects({ ...none, events: [ev("stopping", "pod/web-a")] }, fakeLookup()));
+  ok = check(scaleDown.length === 1 && scaleDown[0].mark === "−1", "a scale-down (a tick stopping pods) pulses the controller-manager with −1") && ok;
+  const recreate = ctrlOf(
+    planEffects(
+      {
+        ...none,
+        commands: [classifyCommand("kubectl set image deployment/web web=web:2.0", true)],
+        events: [ev("stopping", "pod/web-a"), ev("stopping", "pod/web-b"), ev("rollout", "deployment/web", "web:2.0")],
+      },
+      fakeLookup()
+    )
+  );
+  ok = check(recreate.length === 1 && recreate[0].mark === "−2" && recreate[0].delay === WRITE_LANDS_MS, "a rollout's controller stops the old pods after the write lands") && ok;
+  const deleted = ctrlOf(planEffects({ ...none, commands: [classifyCommand("kubectl delete pod web-a", true)], events: [ev("stopping", "pod/web-a")] }, fakeLookup()));
+  ok = check(deleted.length === 0, "kubectl delete pod is not a controller's doing") && ok;
+  const both = ctrlOf(planEffects({ ...none, events: [ev("pod-created", "deployment/db", "db-b"), ev("stopping", "pod/web-a")] }, fakeLookup()));
+  ok = check(both.length === 1 && both[0].mark === "+1 −1", "created and removed in one tick share one pulse") && ok;
+
+  // A write still on its way to etcd holds the next tick's reaction.
+  const early = planEffects({ ...none, events: [...created, ...scheduled], reactAfter: 600 }, fakeLookup());
+  ok = check(ctrlOf(early)[0]?.delay === 600 && only(early, "beam").every((b) => b.delay === 720), "a reaction that arrives before the write lands waits for it") && ok;
+  ok = check(reactionDelay({ commands: [classifyCommand("kubectl scale deployment/web --replicas=2", true)], applied: false, reactAfter: 300 }) === WRITE_LANDS_MS, "a write batch always waits for its own write") && ok;
+  ok = check(reactionDelay({ commands: [], applied: false }) === 0, "with no write in flight the cluster reacts at once") && ok;
+
   // The cap never cuts in-flight effects and always admits commands and incidents.
   const many: EffectSpec[] = [...surge, ...read, ...incident];
   ok = check(admitEffects(0, many, 24).length === Math.min(24, many.length), "admission fills free slots") && ok;
@@ -313,11 +340,33 @@ const labelOf = (t: Trace, key: string) => t.hops.find((h) => h.key === key)?.la
   let ok = true;
   // CKA 1's fix: roll back, then scale up.
   const c = level1.buildCluster();
+  // Causal order: the controller stops the old pods (Recreate), then creates
+  // new ones; the kubelet that STARTS them can't come before the controller
+  // that created them or the scheduler that placed them.
   const undo = traceRun(c, "kubectl rollout undo deployment/bakery-web", 15);
-  ok = check(keys(undo) === "api › etcd › kubelet › ctrl › sched", `rollout undo trace: ${keys(undo)}`) && ok;
+  ok = check(keys(undo) === "api › etcd › ctrl › stop › sched › kubelet", `rollout undo trace: ${keys(undo)}`) && ok;
   ok = check(/✓$/.test(labelOf(undo, "kubelet")), `the kubelet hop turns ✓ once the new pods are Ready: ${labelOf(undo, "kubelet")}`) && ok;
+  ok = check(/stopping$/.test(labelOf(undo, "stop")), `stopping the old pods is its own hop: ${labelOf(undo, "stop")}`) && ok;
   const scale = traceRun(c, "kubectl scale deployment/bakery-web --replicas=3", 15);
   ok = check(keys(scale) === "api › etcd › ctrl › sched › kubelet", `scale trace: ${keys(scale)}`) && ok;
+  // Scaling down: the ReplicaSet controller picks the pod; its kubelet stops it.
+  const down = traceRun(c, "kubectl scale deployment/bakery-web --replicas=1", 6);
+  ok = check(keys(down) === "api › etcd › ctrl › stop", `scale-down credits the controller-manager: ${keys(down)}`) && ok;
+  // Deleting a pod: the api-server marks it, its kubelet stops it, then its
+  // controller notices a replica is missing and replaces it.
+  const victim = c.pods.find((p) => p.owner === "bakery-web" && p.phase === "Running")!;
+  const del = traceRun(c, `kubectl delete pod ${victim.name}`, 12);
+  ok = check(keys(del) === "api › etcd › stop › ctrl › sched › kubelet", `delete pod trace: ${keys(del)}`) && ok;
+  ok = check(labelOf(del, "stop") === `kubelet@${victim.nodeName} stopping`, `the deleted pod's own kubelet stops it: ${labelOf(del, "stop")}`) && ok;
+  // A live drain: kubelet stops, then the controller replaces the pods elsewhere.
+  const live = level1.buildCluster();
+  runKubectl(live, "kubectl set image deployment/bakery-web web=bakery-web:1.4");
+  for (let i = 0; i < 8; i++) engineTick(live);
+  const liveDrain = traceRun(live, "kubectl drain worker-1", 12);
+  ok = check(keys(liveDrain) === "api › etcd › stop › ctrl › sched › kubelet", `drain trace: ${keys(liveDrain)}`) && ok;
+  // A write takes no credit for what its Deployment's older pods were already doing.
+  const busy = traceRun(level1.buildCluster(), "kubectl scale deployment/bakery-web --replicas=2", 20);
+  ok = check(keys(busy) === "api › etcd", `crash loops that predate the command are not part of its trace: ${keys(busy)}`) && ok;
 
   // A bad image: the kubelet reports the failed pull.
   const bad = traceRun(level1.buildCluster(), "kubectl set image deployment/bakery-web web=bakery-web:9.9", 12);
@@ -340,7 +389,7 @@ const labelOf = (t: Trace, key: string) => t.hops.find((h) => h.key === key)?.la
   failNode(blackout, "worker-2");
   for (let i = 0; i < 5; i++) engineTick(blackout);
   const drained = traceRun(blackout, "kubectl drain worker-2", 12);
-  ok = check(!labelOf(drained, "kubelet").includes("worker-2"), `a NotReady node's kubelet is never credited: ${labelOf(drained, "kubelet")}`) && ok;
+  ok = check(!drained.hops.some((h) => h.label.includes("worker-2")), `a NotReady node's kubelet is never credited: ${drained.hops.map((h) => h.label).join(" › ")}`) && ok;
   ok = check(drained.hops.some((h) => h.key === "ctrl") && drained.hops.some((h) => h.key === "sched"), "drained pods are recreated and rescheduled elsewhere") && ok;
 
   // YAML apply through the editor.
@@ -354,7 +403,7 @@ const labelOf = (t: Trace, key: string) => t.hops.find((h) => h.key === key)?.la
     const t = startApplyTrace(1, "apply -f probe.yaml", evs);
     ok = check(t.cls === "write" && keys(t) === "api › etcd", "an editor apply's trace is a write to etcd") && ok;
   }
-  if (ok) pass("trace: CKA 1 fix, bad image, cordon, reads, logs, client/server errors, dead-node drain, YAML apply");
+  if (ok) pass("trace: causal order (rollout, scale up/down, delete, drain), bad image, cordon, reads, logs, client/server errors, dead-node drain, YAML apply");
 }
 
 if (failures > 0) {

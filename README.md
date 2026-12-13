@@ -70,7 +70,8 @@ keeps running, and your choice is remembered.
     `∅` = the selector matches nothing) and **worker nodes** with CPU/memory requests and their pods,
     each a hexagon coloured by phase;
   - **your commands animate**: a read travels to etcd and back, a write lands in etcd and then the
-    cluster visibly reacts (controller pulses, scheduler beams, rollouts sweeping across pods), and a
+    cluster visibly reacts (controller pulses, the scheduler binding pods through the api-server,
+    rollouts sweeping across pods), and a
     request the api-server refuses bounces back red. The kubectl card traces each hop and lights
     one only when the cluster's own events prove it happened;
   - **hover, tap or Tab** to any pod, node, Service, Deployment or ConfigMap/Secret for a live card
