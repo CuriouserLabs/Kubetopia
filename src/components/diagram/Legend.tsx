@@ -95,6 +95,16 @@ export function Legend({ box, scale, stageW }: { box: Rect; scale: number; stage
               <Item icon={<span className="bp-legend__glyph bp-legend__glyph--ok">✓</span>}>Ready: passes its readiness probe</Item>
               <Item icon={<span className="bp-legend__glyph bp-legend__glyph--bad">↻3</span>}>Container restarts</Item>
               <Item icon={<span className="bp-legend__chip bp-legend__chip--node" />}>Node. 🔥 NotReady, 🚧 cordoned</Item>
+              <Item
+                icon={
+                  <Swatch>
+                    <rect x={-10} y={-3.5} width={20} height={7} rx={3.5} className="bp-meter__track" />
+                    <rect x={-10} y={-3.5} width={12} height={7} rx={3.5} className="bp-meter__fill bp-meter__fill--ok" />
+                  </Swatch>
+                }
+              >
+                Node meters: CPU / memory <b>requested</b> by its pods, of allocatable. The scheduler places pods by requests, not live usage
+              </Item>
               <Item icon={<span className="bp-legend__chip bp-legend__chip--svc" />}>Service: selector, port → targetPort, endpoints</Item>
               <Item icon={<span className="bp-legend__pips"><i className="bp-legend__pip--ok" /><i className="bp-legend__pip--bad" /><i /></span>}>
                 Deployment replicas: ready, failing, missing

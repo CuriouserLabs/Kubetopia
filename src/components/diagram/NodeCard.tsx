@@ -8,9 +8,9 @@ interface Props {
   box: NodeBox;
   ready: boolean;
   cordoned: boolean;
-  cpuUsed: number;
+  cpuRequested: number;
   cpuCap: number;
-  memUsed: number;
+  memRequested: number;
   memCap: number;
   silentFor: number | null;
   evictIn: number | null;
@@ -23,20 +23,25 @@ function lidPath(x: number, y: number, w: number, h: number, r: number) {
   return `M${x},${y + h} V${y + r} A${r},${r} 0 0 1 ${x + r},${y} H${x + w - r} A${r},${r} 0 0 1 ${x + w},${y + r} V${y + h} Z`;
 }
 
-function Meter({ x, y, w, label, used, cap, unit, hot }: { x: number; y: number; w: number; label: string; used: number; cap: number; unit: string; hot: boolean }) {
-  const pct = cap > 0 ? Math.min(1, used / cap) : 0;
+/** Room for "cpu req" / "mem req" (7 chars of 11px mono) before the bar. */
+const METER_LABEL_W = 50;
+
+/** What the node's pods REQUEST, against allocatable: the scheduler's view, not live usage. */
+function Meter({ x, y, w, label, resource, requested, cap, unit, hot }: { x: number; y: number; w: number; label: string; resource: string; requested: number; cap: number; unit: string; hot: boolean }) {
+  const pct = cap > 0 ? Math.min(1, requested / cap) : 0;
   const tone = hot ? "bad" : pct > 0.8 ? "warn" : "ok";
-  const barX = x + 30;
-  const barW = Math.max(20, w - 30);
+  const barX = x + METER_LABEL_W;
+  const barW = Math.max(20, w - METER_LABEL_W);
   return (
     <g>
+      <title>{`${resource} requests: ${requested}${unit} of ${cap}${unit} allocatable`}</title>
       <text x={x} y={y + 4} className="bp-t-small">
         {label}
       </text>
       <rect x={barX} y={y - 3} width={barW} height={7} rx={3.5} className="bp-meter__track" />
       <rect x={barX} y={y - 3} width={Math.max(pct > 0 ? 7 : 0, barW * pct)} height={7} rx={3.5} className={`bp-meter__fill bp-meter__fill--${tone}`} />
       <text x={barX + barW} y={y + 17} textAnchor="end" className="bp-t-tiny">
-        {used}/{cap}
+        {requested}/{cap}
         {unit}
       </text>
     </g>
@@ -56,7 +61,9 @@ export const NodeCard = memo(function NodeCard(p: Props) {
       tabIndex={0}
       role="img"
       aria-label={`node ${box.name}: ${state}, ${p.podCount} pod${p.podCount === 1 ? "" : "s"}${
-        down ? `, kubelet silent ${p.silentFor ?? 0}s, pods evicted after ${EVICT_AFTER}s` : ""
+        down
+          ? `, kubelet silent ${p.silentFor ?? 0}s, pods evicted after ${EVICT_AFTER}s`
+          : `, CPU requests ${p.cpuRequested}m of ${p.cpuCap}m allocatable, memory requests ${p.memRequested}Mi of ${p.memCap}Mi allocatable`
       }`}
       aria-describedby="bp-tip"
     >
@@ -90,8 +97,8 @@ export const NodeCard = memo(function NodeCard(p: Props) {
         </text>
       ) : (
         <>
-          <Meter x={box.x + 14} y={metersY} w={half} label="cpu" used={p.cpuUsed} cap={p.cpuCap} unit="m" hot={p.pressure === "cpu"} />
-          <Meter x={box.x + 14 + half + 16} y={metersY} w={half} label="mem" used={p.memUsed} cap={p.memCap} unit="Mi" hot={p.pressure === "memory"} />
+          <Meter x={box.x + 14} y={metersY} w={half} label="cpu req" resource="CPU" requested={p.cpuRequested} cap={p.cpuCap} unit="m" hot={p.pressure === "cpu"} />
+          <Meter x={box.x + 14 + half + 16} y={metersY} w={half} label="mem req" resource="Memory" requested={p.memRequested} cap={p.memCap} unit="Mi" hot={p.pressure === "memory"} />
         </>
       )}
 
