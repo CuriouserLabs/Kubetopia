@@ -8,6 +8,7 @@ import {
   addEvent,
   configErrorMessage,
   containerNameOf,
+  crashesOnMissingConfig,
   kubeletReachable,
   listenPortOf,
   livePodsOf,
@@ -404,13 +405,14 @@ function describePod(c: Cluster, name: string): CmdResult {
   if (p.phase === "ImagePullBackOff") {
     lines.push("", `Warning: image "${p.image}" cannot be pulled. Check the image name/tag.`);
   }
-  if (p.phase === "CrashLoopBackOff" || (image?.crashes && p.phase === "Running")) {
+  const issue = podStartupIssue(c, p.owner);
+  // Between crashes a restarted container is Running again: the warning stays.
+  if (p.phase === "CrashLoopBackOff" || (p.phase === "Running" && (image?.crashes || crashesOnMissingConfig(issue)))) {
     lines.push("", "Warning: container keeps crashing shortly after start. Check `kubectl logs`.");
   }
   if (p.phase === "Pending") {
     lines.push("", `Warning  FailedScheduling  ${schedulingFailureMessage(c, p)}`);
   }
-  const issue = podStartupIssue(c, p.owner);
   const blocked = configErrorMessage(issue);
   if (p.phase === "CreateContainerConfigError" && blocked) {
     lines.push(

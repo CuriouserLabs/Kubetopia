@@ -242,18 +242,20 @@ console.log("\n— Failure modes —");
     pass("truthfulness: crash shown only once kubectl would show it");
 }
 {
-  // Issue #50: first-shift's crash loop. A restart reuses the image already on the node.
+  // Issues #50 and #61: first-shift's crash loop. The kubelet restarts the
+  // container in place (CrashLoopBackOff → Running), from the image already on the node.
   const c = LEVELS.find((x) => x.slug === "first-shift")!.buildCluster();
-  const restarting = () => c.pods.filter((p) => p.owner === "bakery-web" && p.phase === "ContainerCreating" && p.restarts >= 2);
+  // The tick a crashed container comes back.
+  const restarting = () => c.pods.filter((p) => p.owner === "bakery-web" && p.phase === "Running" && p.phaseTicks === 0 && p.restarts > 0);
   for (let i = 0; i < 40 && restarting().length === 0; i++) engineTick(c);
   const m = buildBlueprintModel(c);
   const l = layoutBlueprint(m, { width: 1200, topInset: HUD });
   const pod = restarting()[0];
   const view = m.workers.flatMap((w) => w.pods).find((p) => p.uid === pod?.uid);
-  const firstStarts = c.pods.filter((p) => p.phase === "ContainerCreating" && p.restarts === 0).length;
+  const creating = c.pods.filter((p) => p.phase === "ContainerCreating").length;
   if (
-    check(!!pod && firstStarts === 0, "a bakery-web pod is restarting, and no pod is starting for the first time") &&
-    check(view?.reason === `Restarting container (restart ${pod?.restarts})`, `the restarting pod says so (got "${view?.reason}")`) &&
+    check(!!pod && creating === 0, "a bakery-web container has just restarted, and no pod is ContainerCreating") &&
+    check(view?.reason === `Container restarted (restart ${pod?.restarts})`, `the restarted pod says so (got "${view?.reason}")`) &&
     check(m.registry.pulling === 0 && m.pullingNodes.length === 0, "a restart is not counted as a pull") &&
     check(l.wires.registryBeams.length === 0, "a restart draws no registry beam") &&
     check(!m.reconciling, "a restart does not busy the controllers")

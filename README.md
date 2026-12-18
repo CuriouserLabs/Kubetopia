@@ -134,7 +134,8 @@ real kube controllers:
 1. **Deployment reconciliation** — create/delete pods to match desired replicas.
 2. **Scheduler** — bind `Pending` pods to a `Ready`, uncordoned node with free CPU/memory
    (requests are real; over-commit ⇒ pods stay `Pending`, exactly like the real thing).
-3. **Pod lifecycle** — `Pending`→`ContainerCreating`→`Running`/`ImagePullBackOff`, crash loops with
+3. **Pod lifecycle** — `Pending`→`ContainerCreating`→`Running`/`ImagePullBackOff`, crash loops
+   (`Running`→`CrashLoopBackOff`→`Running`: the kubelet restarts the container in place) with
    exponential-ish backoff, and pods on a dead node going `Unknown` before being evicted after a
    long grace period (which is why `drain` matters).
 4. **Reaping** — terminated pods are removed.
