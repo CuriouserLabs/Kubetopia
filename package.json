@@ -35,8 +35,10 @@
     "tsx": "^4.23.16",
     "typescript": "^6"
   },
-  "overrides": {
-    "postcss": "^8.5.22",
-    "sharp": "^0.35.5"
+  "allowScripts": {
+    "@firebase/util": false,
+    "esbuild": false,
+    "protobufjs": false,
+    "unrs-resolver": false
   }
 }
