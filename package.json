@@ -34,5 +34,11 @@
     "tailwindcss": "^4",
     "tsx": "^4.23.16",
     "typescript": "^6"
+  },
+  "allowScripts": {
+    "@firebase/util": false,
+    "esbuild": false,
+    "protobufjs": false,
+    "unrs-resolver": false
   }
 }
