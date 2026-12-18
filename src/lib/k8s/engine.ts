@@ -485,21 +485,18 @@ export function tick(cluster: Cluster) {
         // The kubelet keeps retrying; the pod starts by itself once the
         // reference resolves (no restart needed, restart count stays 0).
         if (!configErrorMessage(podStartupIssue(cluster, pod.owner))) {
-          const owner = cluster.deployments.find((d) => d.name === pod.owner);
-          if (owner) pod.image = owner.image;
           pod.phase = "ContainerCreating";
           pod.phaseTicks = 0;
         }
         break;
       }
       case "ImagePullBackOff": {
+        // The kubelet retries the pull with the pod's OWN image, which never
+        // changes. A fixed image arrives the Kubernetes way: changing the
+        // deployment's image rolls out new pods (rolloutDeployment).
         if (pod.phaseTicks >= IMAGE_RETRY) {
           pod.phase = "ContainerCreating";
           pod.phaseTicks = 0;
-          // A pod always retries with its owning deployment's current image
-          // (models the rollout that replaced it; keeps the game forgiving).
-          const owner = cluster.deployments.find((d) => d.name === pod.owner);
-          if (owner) pod.image = owner.image;
         }
         break;
       }
@@ -539,9 +536,9 @@ export function tick(cluster: Cluster) {
         break;
       }
       case "CrashLoopBackOff": {
+        // Restart the container in place, with the pod's own image. A fixed
+        // image never reaches this pod: a new image means a rollout of new pods.
         if (pod.phaseTicks >= pod.backoff) {
-          const owner = cluster.deployments.find((d) => d.name === pod.owner);
-          if (owner) pod.image = owner.image; // pick up fixed image on restart
           pod.phase = "ContainerCreating";
           pod.phaseTicks = 0;
         }

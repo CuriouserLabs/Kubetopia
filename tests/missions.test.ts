@@ -48,15 +48,35 @@ function start(level: LevelDef): Sim {
   return { level, cluster: level.buildCluster(), commands: [], completed: [], completedAt: {}, fired: new Set(), warnings: [] };
 }
 
+/**
+ * Invariant (#62): a live pod always runs its Deployment's current image.
+ * Every image change goes through rolloutDeployment, which stops every live
+ * pod; replacements are created with the new image. So a pod restart never
+ * needs to (and never does) change a pod's image.
+ */
+const imageViolations: string[] = [];
+function checkPodImages(sim: Sim) {
+  for (const pod of sim.cluster.pods) {
+    if (pod.phase === "Terminating") continue;
+    const owner = sim.cluster.deployments.find((d) => d.name === pod.owner);
+    if (owner && pod.image !== owner.image) {
+      imageViolations.push(`[${sim.level.id}] ${sim.level.name} tick ${sim.cluster.tick}: ${pod.name} (${pod.phase}) runs ${pod.image}, deployment has ${owner.image}`);
+    }
+  }
+}
+
 /** One game tick, mirroring gameStore.stepTick. */
 function step(sim: Sim) {
+  checkPodImages(sim); // after the player's commands, before the engine could touch any pod
   engineTick(sim.cluster);
+  checkPodImages(sim);
   sim.level.events.forEach((ev, i) => {
     if (!sim.fired.has(i) && eventDue(ev, sim.cluster.tick, sim.completedAt)) {
       sim.fired.add(i);
       ev.mutate?.(sim.cluster);
     }
   });
+  checkPodImages(sim);
   const ctx = {
     cluster: sim.cluster,
     commands: sim.commands,
@@ -705,6 +725,12 @@ console.log("\n— Fast player (scripted events arrive early) —");
   stepTo(sim, 70);
   expect(sim.completed.length === 4 && sim.cluster.tick < 85, "[11] fast clear finishes before the old tick-85 gate");
 }
+
+/* ----------------------------- invariants ----------------------------- */
+
+console.log("\n— Invariants —");
+for (const v of imageViolations.slice(0, 10)) console.log(`  ✗ ${v}`);
+expect(imageViolations.length === 0, "every live pod runs its deployment's current image, after every tick of every scenario");
 
 /* -------------------------------- exit -------------------------------- */
 
