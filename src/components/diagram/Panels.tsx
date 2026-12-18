@@ -2,10 +2,10 @@ import { memo, type ReactNode } from "react";
 import type { Rect } from "@/lib/diagram/geometry";
 import { hexPoints } from "@/lib/diagram/geometry";
 import type { BlueprintLayout, RowBox } from "@/lib/diagram/layout";
-import type { TraceHop, Trace } from "@/lib/diagram/activity";
+import type { Trace } from "@/lib/diagram/activity";
 import type { BlueprintModel, ConfigView, DeploymentView, EventView } from "@/lib/diagram/model";
 import { BP } from "@/lib/diagram/palette";
-import { CHAR_W, clock, fit, sameValue } from "./svgText";
+import { clock, fit, kubectlTraceText, sameValue } from "./svgText";
 
 /* ------------------------------------------------------------------ */
 /* Primitives                                                          */
@@ -107,41 +107,13 @@ export const RegistryChip = memo(function RegistryChip({ box, images, pulling, f
   );
 }, sameValue);
 
-/** Pack trace hops into at most `maxLines` lines of `perLine` characters,
- *  dropping the oldest hops (behind a "…") when they don't all fit. */
-function packHops(hops: TraceHop[], perLine: number, maxLines: number) {
-  const tokens = (from: number) =>
-    hops.slice(from).map((h, i) => ({ hop: h, text: `${i === 0 && from > 0 ? "… " : i > 0 ? "› " : ""}${fit(h.label, perLine * 10 * CHAR_W.mono, 10)}` }));
-  for (let from = 0; from < hops.length; from++) {
-    const lines: { hop: TraceHop; text: string; col: number }[][] = [[]];
-    let col = 0;
-    for (const t of tokens(from)) {
-      if (col > 0 && col + t.text.length > perLine) {
-        lines.push([]);
-        col = 0;
-      }
-      lines[lines.length - 1].push({ ...t, col });
-      col += t.text.length + 1;
-    }
-    if (lines.length <= maxLines) return lines;
-  }
-  return [];
-}
-
 /**
  * The player's console in the diagram. Every command leaves from here; the
  * card shows the last one and its route, hop by hop, lighting each hop only
  * when the cluster proves it happened (see lib/diagram/activity.ts).
  */
 export const KubectlCard = memo(function KubectlCard({ box, pointRight, trace }: { box: Rect; pointRight: boolean; trace: Trace | null }) {
-  const narrow = box.w < 250;
-  const size = 10;
-  const charW = size * CHAR_W.mono;
-  const perLine = Math.max(8, Math.floor((box.w - 28) / charW));
-  const firstHopY = box.y + (narrow ? 58 : 44);
-  const lineH = 14.5;
-  const maxLines = Math.max(1, Math.floor((box.y + box.h - 6 - firstHopY) / lineH) + 1);
-  const lines = trace ? packHops(trace.hops, perLine, maxLines) : [];
+  const { narrow, charW, firstHopY, lineH, lines } = kubectlTraceText(box, trace?.hops ?? []);
   const failed = trace?.cls === "invalid" || trace?.cls === "rejected";
   const cmdX = narrow ? box.x + 14 : box.x + 108;
   const cmdY = narrow ? box.y + 41 : box.y + 25;
@@ -162,9 +134,9 @@ export const KubectlCard = memo(function KubectlCard({ box, pointRight, trace }:
       )}
       {trace ? (
         lines.map((line, li) =>
-          line.map(({ hop, text, col }) => (
+          line.map(({ hop, text, col, part }) => (
             <text
-              key={`${trace.seq}:${hop.key}`}
+              key={`${trace.seq}:${hop.key}:${part}`}
               x={box.x + 14 + col * charW}
               y={firstHopY + li * lineH}
               className={`bp-trace__hop bp-tone--${hop.tone}`}

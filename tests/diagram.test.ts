@@ -16,6 +16,8 @@ import { eventDue } from "../src/lib/levels/helpers";
 import { contains, overlaps, type Rect } from "../src/lib/diagram/geometry";
 import { HEX_R, layoutBlueprint, layoutMode, type BlueprintLayout } from "../src/lib/diagram/layout";
 import { assignMonograms, buildBlueprintModel, describeModel, type BlueprintModel } from "../src/lib/diagram/model";
+import { classifyCommand, clusterLookup, startTrace } from "../src/lib/diagram/activity";
+import { kubectlTraceText } from "../src/components/diagram/svgText";
 import { parseViewCommand } from "../src/store/viewStore";
 
 let failures = 0;
@@ -409,6 +411,37 @@ console.log("\n— Helpers —");
   const ok =
     check(layoutMode(1200) === "wide" && layoutMode(800) === "medium" && layoutMode(400) === "compact", "layout modes by width");
   if (ok) pass("layout mode thresholds");
+}
+
+{
+  // Issue #63: logs to a NotReady node trace "api-server › kubelet@worker-2 ✗ unreachable".
+  // The kubectl card must show all of it, node name included, at every width.
+  const level = LEVELS.find((x) => x.slug === "blackout-at-midnight")!;
+  const c = level.buildCluster();
+  for (let i = 0; i < 8; i++) engineTick(c);
+  failNode(c, "worker-2");
+  const pod = c.pods.find((p) => p.nodeName === "worker-2")!;
+  const raw = `kubectl logs ${pod.name}`;
+  const res = runKubectl(c, raw);
+  const trace = startTrace(1, classifyCommand(raw, res.ok, res.output), clusterLookup(c));
+  const hop = trace.hops.find((h) => h.key === "kubelet");
+  let ok = check(hop?.label === "kubelet@worker-2 ✗ unreachable", `the unreachable hop: ${hop?.label}`);
+  const m = buildBlueprintModel(c);
+  for (const width of WIDTHS) {
+    const box = layoutBlueprint(m, { width, topInset: HUD }).kubectl;
+    const { lines, perLine } = kubectlTraceText(box, trace.hops);
+    const runs = lines.flat();
+    const shown = runs
+      .filter((r) => r.hop.key === "kubelet")
+      .map((r) => r.text)
+      .join(" ")
+      .replace(/^› /, "")
+      .replace(/ @/g, "@");
+    ok = check(lines.length > 0, `@${width}px (card ${box.w}px): the trace doesn't fit`) && ok;
+    ok = check(runs.every((r) => r.col + r.text.length <= perLine), `@${width}px (card ${box.w}px): a trace line runs past the card: ${runs.map((r) => r.text).join(" | ")}`) && ok;
+    ok = check(shown === hop?.label && runs.some((r) => r.hop.key === "api"), `@${width}px (card ${box.w}px): the trace is cut: ${runs.map((r) => r.text).join(" | ")}`) && ok;
+  }
+  if (ok) pass(`kubectl card: "api-server › kubelet@worker-2 ✗ unreachable" fits whole at every width (${WIDTHS.join(", ")})`);
 }
 
 console.log(failures === 0 ? "\nALL BLUEPRINT CHECKS PASSED" : `\n${failures} FAILURE(S)`);
