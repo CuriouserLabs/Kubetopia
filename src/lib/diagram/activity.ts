@@ -78,7 +78,8 @@ export function clusterLookup(c: Cluster): Lookup {
 /**
  * read      reaches the api-server, which answers (from etcd, or the kubelet for logs)
  * write     reaches the api-server and is persisted to etcd
- * rejected  reaches the api-server, which refuses it (NotFound, no such type…)
+ * rejected  reaches the api-server, which refuses it (NotFound, no such type…),
+ *           or which can't reach the kubelet it proxies to (`logs` on a NotReady node)
  * invalid   kubectl refuses it before sending anything (usage error, unknown verb)
  * local     never involves the cluster (here: `apply -f` opening the review editor;
  *           the write happens when the editor applies)
@@ -94,6 +95,9 @@ export interface CommandActivity {
   label: string;
   /** Where the api-server goes for the answer. */
   via: "etcd" | "kubelet" | "none";
+  /** The node whose kubelet the api-server tried and could not reach, as the
+   *  console's error names it (`logs` for a pod on a NotReady node). */
+  unreachable?: string;
 }
 
 const WRITE_VERBS = ["delete", "scale", "set", "cordon", "uncordon", "drain", "patch"];
@@ -112,6 +116,9 @@ function objectKind(kind: string | undefined): ObjectKind | null {
 
 /** Errors the api-server itself returned (as opposed to kubectl's own checks). */
 const SERVER_ERROR = /Error from server|the server doesn't have a resource type|unable to find container|no rollout history|no pods found|Metrics API not available/;
+
+/** The api-server proxied the request to a kubelet that never answered: the error names its node. */
+const KUBELET_TIMEOUT = /dial tcp (\S+):10250: i\/o timeout/;
 
 function targetOf(verb: string, args: string[]): ObjectRef | null {
   const ref = (kind: string | undefined, name: string | undefined): ObjectRef | null => {
@@ -170,6 +177,8 @@ export function classifyCommand(raw: string, ok: boolean, output?: string): Comm
   const verbLabel = sub ? `${verb} ${sub}` : verb;
 
   if (!ok) {
+    const unreachable = verb === "logs" ? output?.match(KUBELET_TIMEOUT)?.[1] : undefined;
+    if (unreachable) return { cls: "rejected", verb: verbLabel, target, label, via, unreachable };
     const serverSide = verb === "top" || (output === undefined ? READ_VERBS.includes(verb) || WRITE_VERBS.includes(verb) || verb === "rollout" || verb === "apply" : SERVER_ERROR.test(output));
     return { cls: serverSide ? "rejected" : "invalid", verb: verbLabel, target, label, via };
   }
@@ -324,6 +333,20 @@ function commandEffects(cmd: CommandActivity, lookup: Lookup, apiAt: number): Ef
     case "invalid":
       return [{ type: "organ", organ: "kubectl", tone: "red", mark: "✗", delay: 0, life: 1200 }];
     case "rejected":
+      if (cmd.unreachable) {
+        // The api-server accepted it and went to the node's kubelet, which never answered.
+        const node = cmd.unreachable;
+        return [
+          {
+            type: "packet",
+            legs: [K_IN, { path: { kind: "heartbeat", node }, reverse: true, tone: "sky" }, { path: { kind: "heartbeat", node }, reverse: false, tone: "red" }, { ...K_OUT, tone: "red" }],
+            delay: 0,
+            life: legLife(4),
+          },
+          { type: "organ", organ: "apiserver", tone: "sky", mark: null, delay: apiAt, life: 900 },
+          { type: "focus", target: { kind: "node", name: node }, tone: "red", mark: "✗ unreachable", delay: apiAt + LEG_MS, life: 1500 },
+        ];
+      }
       return [
         { type: "packet", legs: [K_IN, { ...K_OUT, tone: "red" }], delay: 0, life: legLife(2) },
         { type: "organ", organ: "apiserver", tone: "red", mark: "✗", delay: apiAt, life: 1100 },
@@ -670,6 +693,9 @@ export function startTrace(seq: number, cmd: CommandActivity, lookup: Lookup): T
     case "local":
       return { ...base, hops: [{ key: "local", label: "opened for review", tone: "slate", delay: 0 }] };
     case "rejected":
+      if (cmd.unreachable) {
+        return { ...base, hops: [api(), { key: "kubelet", label: `kubelet@${cmd.unreachable} ✗ unreachable`, tone: "red", delay: LEG_MS * 2 }] };
+      }
       return { ...base, hops: [api("red")] };
     case "read": {
       if (cmd.via === "none") return { ...base, hops: [api()] };
