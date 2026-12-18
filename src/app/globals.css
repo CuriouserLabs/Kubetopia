@@ -554,6 +554,10 @@ code {
 }
 
 /* node labels inside the 3D scene */
+/* Overlay over the village canvas; LabelProjector moves and shows each anchor. */
+.node-labels { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+.node-label-anchor { position: absolute; top: 0; left: 0; transform-origin: 0 0; display: none; }
+.node-label-anchor > .node-label { position: absolute; transform: translate3d(-50%, -50%, 0); }
 .node-label {
   background: rgba(255, 255, 255, 0.94);
   border-radius: 10px;

@@ -2,12 +2,12 @@
 
 import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import type { K8sNode, K8sPod } from "@/lib/k8s/types";
 import { podVisual } from "@/lib/diagram/palette";
 import { seeded, seededStr } from "@/lib/three/rand";
 import { toonGradient } from "@/lib/three/toon";
+import { LabelAnchor, type LabelRegistry } from "./NodeLabels";
 
 /** Shutter/door accent per worker — muted, storybook-European. */
 const ACCENTS = ["#4e7ab5", "#b55a4e", "#b08d2f", "#6d5ab5", "#4e9b63", "#b55a8d"];
@@ -298,9 +298,11 @@ interface Props {
   /** Y rotation so the facade faces the plaza. */
   rotationY?: number;
   colorIndex: number;
+  /** Where the building pins its name/status label (drawn by the label overlay). */
+  labels: LabelRegistry;
 }
 
-export default function NodeBuilding({ node, pods, position, rotationY = 0, colorIndex }: Props) {
+export default function NodeBuilding({ node, pods, position, rotationY = 0, colorIndex, labels }: Props) {
   const isControlPlane = node.roles === "control-plane";
   const down = node.status === "NotReady";
   const height = 2.4;
@@ -342,14 +344,7 @@ export default function NodeBuilding({ node, pods, position, rotationY = 0, colo
         <PodCrate key={p.uid} pod={p} position={podPositions[i]} />
       ))}
 
-      <Html position={[0, labelHeight, 0]} center distanceFactor={14} style={{ pointerEvents: "none" }}>
-        <div className={`node-label ${down ? "node-label--down" : ""}`}>
-          <span className="node-label__name">{node.name}</span>
-          <span className="node-label__status">
-            {down ? "🔥 NotReady" : node.cordoned ? "🚧 cordoned" : isControlPlane ? "🧠 control" : "✅ Ready"}
-          </span>
-        </div>
-      </Html>
+      <LabelAnchor registry={labels} name={node.name} position={[0, labelHeight, 0]} />
     </group>
   );
 }
