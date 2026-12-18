@@ -373,6 +373,24 @@ export function schedulingFailureMessage(cluster: Cluster, pod: K8sPod): string 
   return `0/${cluster.nodes.length} nodes are available: ${reasons.join(", ")}.`;
 }
 
+/**
+ * The kubelet starts the pod's container from an image already on the node:
+ * Running, or CreateContainerConfigError while a required (non-optional)
+ * ConfigMap/Secret reference is missing.
+ */
+function startContainer(cluster: Cluster, pod: K8sPod) {
+  pod.phaseTicks = 0;
+  const blocked = configErrorMessage(podStartupIssue(cluster, pod.owner));
+  if (blocked) {
+    // The kubelet cannot even create the container.
+    pod.phase = "CreateContainerConfigError";
+    addEvent(cluster, "Warning", `pod/${pod.name}`, `Failed: Error: ${blocked}`);
+  } else {
+    pod.phase = "Running";
+    pod.ready = false;
+  }
+}
+
 /** Advance the cluster by one tick. Mutates in place. */
 export function tick(cluster: Cluster) {
   cluster.tick += 1;
@@ -466,27 +484,22 @@ export function tick(cluster: Cluster) {
             `Failed to pull image "${pod.image}": not found in registry`
           );
         } else {
-          const blocked = configErrorMessage(podStartupIssue(cluster, pod.owner));
-          if (blocked) {
-            // A required (non-optional) ConfigMap/Secret reference is missing:
-            // the kubelet cannot even create the container.
-            pod.phase = "CreateContainerConfigError";
-            pod.phaseTicks = 0;
-            addEvent(cluster, "Warning", `pod/${pod.name}`, `Failed: Error: ${blocked}`);
-          } else {
-            pod.phase = "Running";
-            pod.phaseTicks = 0;
-            pod.ready = false;
-          }
+          startContainer(cluster, pod);
         }
         break;
       }
       case "CreateContainerConfigError": {
         // The kubelet keeps retrying; the pod starts by itself once the
-        // reference resolves (no restart needed, restart count stays 0).
+        // reference resolves (no restart needed, the restart count stays).
         if (!configErrorMessage(podStartupIssue(cluster, pod.owner))) {
-          pod.phase = "ContainerCreating";
-          pod.phaseTicks = 0;
+          if (pod.restarts > 0) {
+            // Blocked on a crash-loop restart: the container ran before, so
+            // it restarts in place. ContainerCreating is only a first start.
+            startContainer(cluster, pod);
+          } else {
+            pod.phase = "ContainerCreating";
+            pod.phaseTicks = 0;
+          }
         }
         break;
       }
@@ -536,12 +549,12 @@ export function tick(cluster: Cluster) {
         break;
       }
       case "CrashLoopBackOff": {
-        // Restart the container in place, with the pod's own image. A fixed
-        // image never reaches this pod: a new image means a rollout of new pods.
-        if (pod.phaseTicks >= pod.backoff) {
-          pod.phase = "ContainerCreating";
-          pod.phaseTicks = 0;
-        }
+        // After the back-off the kubelet restarts the container in place, as a
+        // real one does: the pod stays scheduled and keeps its restart count,
+        // and the image is already on the node, so there is no pull and no
+        // ContainerCreating. The pod keeps its own image too: a fixed image
+        // never reaches it, because a new image means a rollout of new pods.
+        if (pod.phaseTicks >= pod.backoff) startContainer(cluster, pod);
         break;
       }
       case "Unknown": {
