@@ -407,7 +407,9 @@ function describePod(c: Cluster, name: string): CmdResult {
   }
   const issue = podStartupIssue(c, p.owner);
   // Between crashes a restarted container is Running again: the warning stays.
-  if (p.phase === "CrashLoopBackOff" || (p.phase === "Running" && (image?.crashes || crashesOnMissingConfig(issue)))) {
+  // Before its first crash there is nothing to warn about (Restart Count: 0).
+  const crashesAgain = image?.crashes || crashesOnMissingConfig(issue);
+  if (p.phase === "CrashLoopBackOff" || (p.phase === "Running" && p.restarts > 0 && crashesAgain)) {
     lines.push("", "Warning: container keeps crashing shortly after start. Check `kubectl logs`.");
   }
   if (p.phase === "Pending") {
