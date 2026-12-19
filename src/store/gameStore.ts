@@ -96,6 +96,10 @@ export interface GameState {
   dialogs: Dialog[];
   notices: Notice[];
   levelComplete: boolean;
+  /** Tick the mission was won at: the score, stars and clock stop here. */
+  wonAtTick: number;
+  /** The result card is up. It waits OUTRO_TICKS after the win (see stepTick). */
+  showComplete: boolean;
   finalStars: number;
   timeBonus: number;
   paused: boolean;
@@ -119,6 +123,18 @@ export interface GameState {
   exitLevel: () => void;
 }
 
+/**
+ * Seconds the cluster keeps running after a win before the result card shows:
+ * long enough for a pod to finish terminating and the diagram to settle.
+ */
+export const OUTRO_TICKS = 4;
+
+/** Happiness eases toward how well services are serving. */
+function easeHappiness(current: number, cluster: Cluster): number {
+  const target = happinessTarget(cluster) * 100;
+  return Math.max(0, Math.min(100, current + (target - current) * 0.08));
+}
+
 export const useGameStore = create<GameState>((set, get) => ({
   level: null,
   cluster: null,
@@ -132,6 +148,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   dialogs: [],
   notices: [],
   levelComplete: false,
+  wonAtTick: 0,
+  showComplete: false,
   finalStars: 0,
   timeBonus: 0,
   paused: true,
@@ -163,6 +181,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       })),
       notices: [],
       levelComplete: false,
+      wonAtTick: 0,
+      showComplete: false,
       finalStars: 0,
       timeBonus: 0,
       paused: true, // unpaused when intro dialogs are dismissed
@@ -176,9 +196,22 @@ export const useGameStore = create<GameState>((set, get) => ({
     const s = get();
     // The clock stops while the YAML editor is open: reading a manifest is not
     // a race, and a story pop-up must never land on top of half-typed YAML.
-    if (!s.cluster || !s.level || s.paused || s.levelComplete || s.editor) return;
+    if (!s.cluster || !s.level || s.paused || s.showComplete || s.editor) return;
     const cluster = s.cluster;
     engineTick(cluster);
+
+    // Outro: the mission is won and its score is final, but the cluster keeps
+    // running a few more seconds so the winning command's effect can play out
+    // (old pods terminating, traffic moving) before the result card covers it.
+    // No scripted events or objectives here.
+    if (s.levelComplete) {
+      set({
+        cluster: { ...cluster },
+        happiness: easeHappiness(s.happiness, cluster),
+        showComplete: cluster.tick >= s.wonAtTick + OUTRO_TICKS,
+      });
+      return;
+    }
 
     // Scripted events — at their tick, or early once their objective is done.
     const dialogs = [...s.dialogs];
@@ -220,15 +253,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       break; // only the first incomplete objective is evaluated
     }
 
-    // Happiness eases toward how well services are serving
-    const target = happinessTarget(cluster) * 100;
-    const happiness = Math.max(0, Math.min(100, s.happiness + (target - s.happiness) * 0.08));
+    const happiness = easeHappiness(s.happiness, cluster);
 
     // Level completion
     let levelComplete: boolean = s.levelComplete;
-    let { finalStars, timeBonus, progress } = s;
+    let { wonAtTick, finalStars, timeBonus, progress } = s;
     if (!levelComplete && completed.length === s.level.objectives.length) {
       levelComplete = true;
+      wonAtTick = cluster.tick;
       timeBonus = Math.max(0, s.level.parTicks - cluster.tick) * 2;
       score += timeBonus;
       finalStars = cluster.tick <= s.level.parTicks ? 3 : cluster.tick <= s.level.parTicks * 1.6 ? 2 : 1;
@@ -276,6 +308,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       score,
       happiness,
       levelComplete,
+      wonAtTick,
       finalStars,
       timeBonus,
       progress,
@@ -420,6 +453,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       cluster: null,
       paused: true,
       levelComplete: false,
+      showComplete: false,
       dialogs: [],
       notices: [],
     });
