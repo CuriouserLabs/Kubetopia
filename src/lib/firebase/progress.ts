@@ -1,5 +1,6 @@
 import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
 import { getDb, getFirebaseAuth } from "./client";
+import { getLevel } from "@/lib/levels";
 import type { Progress } from "@/store/gameStore";
 
 /**
@@ -58,6 +59,26 @@ export async function loadCloudProgress(uid: string): Promise<Progress | null> {
   }
 }
 
+/** Only the entries keyed by a mission that exists. */
+function knownMissions<T>(map: Record<number, T>): Record<number, T> {
+  return Object.fromEntries(Object.entries(map).filter(([k]) => getLevel(Number(k)) !== undefined));
+}
+
+/**
+ * The document a cloud save writes: only the fields the Firestore rules allow,
+ * and only keys for real missions, whatever an older local save carried.
+ */
+export function cloudSaveFields(progress: Progress): Partial<Progress> {
+  const fields: Partial<Progress> = {
+    unlocked: progress.unlocked,
+    bestScores: knownMissions(progress.bestScores),
+    stars: knownMissions(progress.stars),
+  };
+  if (progress.bestTimes) fields.bestTimes = knownMissions(progress.bestTimes);
+  if (progress.cleanClears) fields.cleanClears = knownMissions(progress.cleanClears);
+  return fields;
+}
+
 /** Fire-and-forget save; only writes when someone is signed in. */
 export function saveCloudProgress(progress: Progress): void {
   const auth = getFirebaseAuth();
@@ -66,7 +87,7 @@ export function saveCloudProgress(progress: Progress): void {
   if (!db || !uid) return;
   setDoc(
     doc(db, COLLECTION, uid),
-    { ...progress, updatedAt: serverTimestamp() },
+    { ...cloudSaveFields(progress), updatedAt: serverTimestamp() },
     { merge: true }
   ).catch(() => {
     /* offline or rules missing — local progress still saved */
