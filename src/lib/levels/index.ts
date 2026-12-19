@@ -139,3 +139,14 @@ export function getLevelBySlug(slug: string): LevelDef | undefined {
 export function maxScore(level: LevelDef): number {
   return level.objectives.reduce((s, o) => s + o.points, 0);
 }
+
+/** Points per tick a mission is won under par (the time bonus). */
+export const TIME_BONUS_PER_TICK = 2;
+
+/** The most a mission can score: every objective, plus the time bonus for
+ *  winning at tick 0. The Firestore rules cap leaderboard totals with this
+ *  (see docs/firestore-rules.md), so changing a mission's points or par
+ *  changes those limits too: `npm test` checks they agree. */
+export function maxMissionScore(level: LevelDef): number {
+  return maxScore(level) + TIME_BONUS_PER_TICK * level.parTicks;
+}

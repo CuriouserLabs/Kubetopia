@@ -5,7 +5,7 @@ import { serviceHealth, tick as engineTick } from "@/lib/k8s/engine";
 import type { Cluster } from "@/lib/k8s/types";
 import { HELP_TEXT, runKubectl, type EditorRequest } from "@/lib/k8s/kubectl";
 import { applyYaml, ManifestError } from "@/lib/k8s/manifest";
-import { getLevel, levelsForTrack, trackOf } from "@/lib/levels";
+import { getLevel, levelsForTrack, TIME_BONUS_PER_TICK, trackOf } from "@/lib/levels";
 import { eventDue } from "@/lib/levels/helpers";
 import type { CommandEntry, LevelDef, SpeakerId } from "@/lib/levels/types";
 import { saveCloudProgress } from "@/lib/firebase/progress";
@@ -261,7 +261,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!levelComplete && completed.length === s.level.objectives.length) {
       levelComplete = true;
       wonAtTick = cluster.tick;
-      timeBonus = Math.max(0, s.level.parTicks - cluster.tick) * 2;
+      timeBonus = Math.max(0, s.level.parTicks - cluster.tick) * TIME_BONUS_PER_TICK;
       score += timeBonus;
       finalStars = cluster.tick <= s.level.parTicks ? 3 : cluster.tick <= s.level.parTicks * 1.6 ? 2 : 1;
       progress = { ...progress };
