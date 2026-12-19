@@ -1,5 +1,6 @@
 "use client";
 
+import { useLayoutEffect, useRef } from "react";
 import { useGameStore } from "@/store/gameStore";
 import { useViewStore, type ClusterView } from "@/store/viewStore";
 
@@ -27,6 +28,24 @@ export default function ViewToggle() {
   const storyOpen = useGameStore((s) => s.dialogs.length > 0);
   const showHint = hydrated && !hintDismissed && !storyOpen;
 
+  // Report the open hint's height to the HUD as --view-hint-h. A HUD that
+  // wraps onto two rows uses it to move its second row (the clock, score and
+  // Sign in) below the hint; see `.hud:has(.view-hint)` in globals.css.
+  const hintRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const hint = hintRef.current;
+    const hud = hint?.closest<HTMLElement>(".hud");
+    if (!hint || !hud) return;
+    const report = () => hud.style.setProperty("--view-hint-h", `${hint.offsetHeight}px`);
+    report();
+    const ro = new ResizeObserver(report);
+    ro.observe(hint);
+    return () => {
+      ro.disconnect();
+      hud.style.removeProperty("--view-hint-h");
+    };
+  }, [showHint]);
+
   return (
     <div className="view-toggle-wrap">
       <div className="view-toggle" role="group" aria-label="Cluster view">
@@ -47,7 +66,7 @@ export default function ViewToggle() {
       {/* The live region stays mounted so the hint is announced when it appears. */}
       <div className="view-hint-region" role="status">
         {showHint && (
-          <div className="view-hint">
+          <div className="view-hint" ref={hintRef}>
             <p className="view-hint__text">
               {view === "blueprint" ? (
                 <>📐 You&apos;re looking at Elowen&apos;s Blueprint. Switch to the 🏝️ Village (or back) here any time, or type </>

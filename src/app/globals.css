@@ -556,6 +556,12 @@ code {
   from { opacity: 0; margin-top: -4px; }
   to { opacity: 1; margin-top: 0; }
 }
+/* While the hint is open, a HUD that wrapped onto two rows (most laptop and
+   tablet widths) moves its second row (the clock, score and Sign in) below
+   the hint, and the Blueprint, which starts under the HUD, moves with it.
+   A one-row HUD has no row gap, so nothing moves. ViewToggle measures the
+   hint into --view-hint-h. */
+.hud:has(.view-hint) { row-gap: calc(var(--view-hint-h, 6.5rem) + 10px + 0.6rem); }
 /* Phone-sized scenes: a two-row HUD (nav + view, then stats) instead of four,
    so the village and the Blueprint keep most of their 46dvh. */
 @container (max-width: 560px) {
