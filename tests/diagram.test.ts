@@ -14,7 +14,7 @@ import type { Cluster } from "../src/lib/k8s/types";
 import { LEVELS } from "../src/lib/levels";
 import { eventDue } from "../src/lib/levels/helpers";
 import { contains, overlaps, type Rect } from "../src/lib/diagram/geometry";
-import { HEX_R, layoutBlueprint, layoutMode, type BlueprintLayout } from "../src/lib/diagram/layout";
+import { fitStage, HEX_R, layoutBlueprint, layoutMode, MIN_FIT, type BlueprintLayout } from "../src/lib/diagram/layout";
 import { assignMonograms, buildBlueprintModel, describeModel, type BlueprintModel } from "../src/lib/diagram/model";
 import { classifyCommand, clusterLookup, startTrace } from "../src/lib/diagram/activity";
 import { kubectlTraceText } from "../src/components/diagram/svgText";
@@ -444,6 +444,37 @@ console.log("\n— Helpers —");
     ok = check(shown === hop?.label && runs.some((r) => r.hop.key === "api"), `@${width}px (card ${box.w}px): the trace is cut: ${runs.map((r) => r.text).join(" | ")}`) && ok;
   }
   if (ok) pass(`kubectl card: "api-server › kubelet@worker-2 ✗ unreachable" fits whole at every width (${WIDTHS.join(", ")})`);
+}
+
+{
+  // Fitting the diagram to the scene's height: whatever the scale, its top
+  // stays under the HUD (one row, two rows, two rows with the view hint open),
+  // and a shrunk diagram never scrolls.
+  let ok = true;
+  let shrunk = 0;
+  for (const level of LEVELS) {
+    const m = buildBlueprintModel(level.buildCluster());
+    for (const width of WIDTHS) {
+      for (const hud of [HUD, 122, 231]) {
+        for (let height = 400; height <= 1200; height += 20) {
+          const l = layoutBlueprint(m, { width, topInset: hud, height });
+          const { scale, offset } = fitStage(l, height);
+          const top = offset + l.top * scale;
+          const where = `${level.slug} @${width}x${height}, HUD ${hud}px: scale ${scale.toFixed(3)}`;
+          ok = check(top >= hud, `${where}: the diagram starts at ${top.toFixed(1)}px, under the HUD`) && ok;
+          if (scale < 1) {
+            shrunk++;
+            ok = check(scale >= MIN_FIT, `${where}: shrunk below MIN_FIT`) && ok;
+            ok = check(offset + l.height * scale <= height, `${where}: a shrunk diagram still scrolls`) && ok;
+          } else {
+            ok = check(offset === 0, `${where}: a full-size diagram moved down ${offset}px`) && ok;
+          }
+        }
+      }
+    }
+  }
+  ok = check(shrunk > 0, "no case shrank the diagram, so the fit wasn't exercised") && ok;
+  if (ok) pass(`fit to height: the diagram's top stays under the HUD at every scale (${shrunk} shrunk cases)`);
 }
 
 console.log(failures === 0 ? "\nALL BLUEPRINT CHECKS PASSED" : `\n${failures} FAILURE(S)`);

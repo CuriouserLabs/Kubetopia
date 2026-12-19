@@ -86,6 +86,8 @@ export interface BlueprintLayout {
   mode: LayoutMode;
   width: number;
   height: number;
+  /** Where the diagram starts: just under the HUD. */
+  top: number;
   registry: Rect;
   kubectl: Rect;
   controlPlane: Rect;
@@ -132,6 +134,22 @@ function panelHeight(rows: number, rowH: number) {
 
 function rowsIn(panel: Rect, keys: string[], rowH: number): RowBox[] {
   return keys.map((key, i) => ({ key, x: panel.x + 8, y: panel.y + PANEL_HEAD + i * rowH, w: panel.w - 16, h: rowH }));
+}
+
+/** Never shrink the diagram below this to fit the height; scroll instead. */
+export const MIN_FIT = 0.8;
+
+/**
+ * How to draw a layout in a scene `height` px tall: shrink it a little to
+ * avoid a scrollbar, or, if it would still scroll at MIN_FIT, keep full size
+ * (crisp text) and scroll. Only the diagram under the HUD is fitted: the stage
+ * moves down by `offset`, what the scale takes off the band above it, so the
+ * diagram's top stays under the HUD instead of sliding beneath it.
+ */
+export function fitStage(layout: BlueprintLayout, height: number): { scale: number; offset: number } {
+  const ratio = (height - layout.top) / (layout.height - layout.top);
+  const scale = ratio >= 1 || ratio < MIN_FIT ? 1 : ratio;
+  return { scale, offset: Math.floor(layout.top * (1 - scale)) };
 }
 
 export function layoutBlueprint(m: BlueprintModel, opts: LayoutOptions): BlueprintLayout {
@@ -364,6 +382,7 @@ function buildLayout(m: BlueprintModel, opts: LayoutOptions, stretch: { lane: nu
     mode,
     width: W,
     height,
+    top,
     registry,
     kubectl,
     controlPlane,
