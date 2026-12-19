@@ -1398,6 +1398,12 @@ code {
 .bp-legend__glyph--bad { color: #fca5a5; }
 .bp-legend__chip { flex: none; width: 22px; height: 14px; border-radius: 4px; border: 2px solid #3b6ea5; background: #0b162c; }
 .bp-legend__chip--svc { border-radius: 999px; border-color: #14b8a6; background: #072a2a; }
+/* the node card's kubelet tag, in miniature */
+.bp-legend__kubelet {
+  flex: none; padding: 0 5px; line-height: 13px;
+  border: 1px solid rgba(74, 222, 128, 0.55); border-radius: 999px; background: #0b1220;
+  font-family: var(--font-geist-mono), monospace; font-size: 9px; font-weight: 600; color: #86efac; letter-spacing: 0.02em;
+}
 .bp-legend__pips { flex: none; display: inline-flex; justify-content: center; gap: 2px; width: 22px; }
 .bp-legend__pips i { width: 6px; height: 6px; border-radius: 50%; border: 1.5px solid #475569; }
 .bp-legend__pips i.bp-legend__pip--ok { background: #4ade80; border-color: #4ade80; }
