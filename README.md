@@ -256,3 +256,12 @@ objectives that a later scripted event can render impossible.
 Kubetopia is a **learning simulator**: the cluster is simulated, but the incidents are real
 patterns you'll meet in production. Pair it with the official
 [Kubernetes documentation](https://kubernetes.io/docs/home/).
+
+## Licence
+
+The source code is released under the [MIT License](LICENSE). Copyright (c) 2026 CuriouserLabs.
+
+The licence does not cover the Kubetopia name or logo, including the brand images in
+[`public/`](public/) (the icons and the social sharing image). They remain the property of
+CuriouserLabs. Please do not use them in a way that suggests your project is Kubetopia or is
+endorsed by CuriouserLabs. Forks are welcome under a different name.
