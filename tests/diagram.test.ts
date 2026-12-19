@@ -14,8 +14,10 @@ import type { Cluster } from "../src/lib/k8s/types";
 import { LEVELS } from "../src/lib/levels";
 import { eventDue } from "../src/lib/levels/helpers";
 import { contains, overlaps, type Rect } from "../src/lib/diagram/geometry";
-import { HEX_R, layoutBlueprint, layoutMode, type BlueprintLayout } from "../src/lib/diagram/layout";
+import { fitStage, HEX_R, layoutBlueprint, layoutMode, MIN_FIT, type BlueprintLayout } from "../src/lib/diagram/layout";
 import { assignMonograms, buildBlueprintModel, describeModel, type BlueprintModel } from "../src/lib/diagram/model";
+import { classifyCommand, clusterLookup, startTrace } from "../src/lib/diagram/activity";
+import { kubectlTraceText } from "../src/components/diagram/svgText";
 import { parseViewCommand } from "../src/store/viewStore";
 
 let failures = 0;
@@ -240,18 +242,20 @@ console.log("\n— Failure modes —");
     pass("truthfulness: crash shown only once kubectl would show it");
 }
 {
-  // Issue #50: first-shift's crash loop. A restart reuses the image already on the node.
+  // Issues #50 and #61: first-shift's crash loop. The kubelet restarts the
+  // container in place (CrashLoopBackOff → Running), from the image already on the node.
   const c = LEVELS.find((x) => x.slug === "first-shift")!.buildCluster();
-  const restarting = () => c.pods.filter((p) => p.owner === "bakery-web" && p.phase === "ContainerCreating" && p.restarts >= 2);
+  // The tick a crashed container comes back.
+  const restarting = () => c.pods.filter((p) => p.owner === "bakery-web" && p.phase === "Running" && p.phaseTicks === 0 && p.restarts > 0);
   for (let i = 0; i < 40 && restarting().length === 0; i++) engineTick(c);
   const m = buildBlueprintModel(c);
   const l = layoutBlueprint(m, { width: 1200, topInset: HUD });
   const pod = restarting()[0];
   const view = m.workers.flatMap((w) => w.pods).find((p) => p.uid === pod?.uid);
-  const firstStarts = c.pods.filter((p) => p.phase === "ContainerCreating" && p.restarts === 0).length;
+  const creating = c.pods.filter((p) => p.phase === "ContainerCreating").length;
   if (
-    check(!!pod && firstStarts === 0, "a bakery-web pod is restarting, and no pod is starting for the first time") &&
-    check(view?.reason === `Restarting container (restart ${pod?.restarts})`, `the restarting pod says so (got "${view?.reason}")`) &&
+    check(!!pod && creating === 0, "a bakery-web container has just restarted, and no pod is ContainerCreating") &&
+    check(view?.reason === `Container restarted (restart ${pod?.restarts})`, `the restarted pod says so (got "${view?.reason}")`) &&
     check(m.registry.pulling === 0 && m.pullingNodes.length === 0, "a restart is not counted as a pull") &&
     check(l.wires.registryBeams.length === 0, "a restart draws no registry beam") &&
     check(!m.reconciling, "a restart does not busy the controllers")
@@ -409,6 +413,68 @@ console.log("\n— Helpers —");
   const ok =
     check(layoutMode(1200) === "wide" && layoutMode(800) === "medium" && layoutMode(400) === "compact", "layout modes by width");
   if (ok) pass("layout mode thresholds");
+}
+
+{
+  // Issue #63: logs to a NotReady node trace "api-server › kubelet@worker-2 ✗ unreachable".
+  // The kubectl card must show all of it, node name included, at every width.
+  const level = LEVELS.find((x) => x.slug === "blackout-at-midnight")!;
+  const c = level.buildCluster();
+  for (let i = 0; i < 8; i++) engineTick(c);
+  failNode(c, "worker-2");
+  const pod = c.pods.find((p) => p.nodeName === "worker-2")!;
+  const raw = `kubectl logs ${pod.name}`;
+  const res = runKubectl(c, raw);
+  const trace = startTrace(1, classifyCommand(raw, res.ok, res.output), clusterLookup(c));
+  const hop = trace.hops.find((h) => h.key === "kubelet");
+  let ok = check(hop?.label === "kubelet@worker-2 ✗ unreachable", `the unreachable hop: ${hop?.label}`);
+  const m = buildBlueprintModel(c);
+  for (const width of WIDTHS) {
+    const box = layoutBlueprint(m, { width, topInset: HUD }).kubectl;
+    const { lines, perLine } = kubectlTraceText(box, trace.hops);
+    const runs = lines.flat();
+    const shown = runs
+      .filter((r) => r.hop.key === "kubelet")
+      .map((r) => r.text)
+      .join(" ")
+      .replace(/^› /, "")
+      .replace(/ @/g, "@");
+    ok = check(lines.length > 0, `@${width}px (card ${box.w}px): the trace doesn't fit`) && ok;
+    ok = check(runs.every((r) => r.col + r.text.length <= perLine), `@${width}px (card ${box.w}px): a trace line runs past the card: ${runs.map((r) => r.text).join(" | ")}`) && ok;
+    ok = check(shown === hop?.label && runs.some((r) => r.hop.key === "api"), `@${width}px (card ${box.w}px): the trace is cut: ${runs.map((r) => r.text).join(" | ")}`) && ok;
+  }
+  if (ok) pass(`kubectl card: "api-server › kubelet@worker-2 ✗ unreachable" fits whole at every width (${WIDTHS.join(", ")})`);
+}
+
+{
+  // Fitting the diagram to the scene's height: whatever the scale, its top
+  // stays under the HUD (one row, two rows, two rows with the view hint open),
+  // and a shrunk diagram never scrolls.
+  let ok = true;
+  let shrunk = 0;
+  for (const level of LEVELS) {
+    const m = buildBlueprintModel(level.buildCluster());
+    for (const width of WIDTHS) {
+      for (const hud of [HUD, 122, 231]) {
+        for (let height = 400; height <= 1200; height += 20) {
+          const l = layoutBlueprint(m, { width, topInset: hud, height });
+          const { scale, offset } = fitStage(l, height);
+          const top = offset + l.top * scale;
+          const where = `${level.slug} @${width}x${height}, HUD ${hud}px: scale ${scale.toFixed(3)}`;
+          ok = check(top >= hud, `${where}: the diagram starts at ${top.toFixed(1)}px, under the HUD`) && ok;
+          if (scale < 1) {
+            shrunk++;
+            ok = check(scale >= MIN_FIT, `${where}: shrunk below MIN_FIT`) && ok;
+            ok = check(offset + l.height * scale <= height, `${where}: a shrunk diagram still scrolls`) && ok;
+          } else {
+            ok = check(offset === 0, `${where}: a full-size diagram moved down ${offset}px`) && ok;
+          }
+        }
+      }
+    }
+  }
+  ok = check(shrunk > 0, "no case shrank the diagram, so the fit wasn't exercised") && ok;
+  if (ok) pass(`fit to height: the diagram's top stays under the HUD at every scale (${shrunk} shrunk cases)`);
 }
 
 console.log(failures === 0 ? "\nALL BLUEPRINT CHECKS PASSED" : `\n${failures} FAILURE(S)`);

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useGameStore } from "@/store/gameStore";
 import { buildBlueprintModel, describeModel } from "@/lib/diagram/model";
 import { parseInspectKey, spotlight } from "@/lib/diagram/inspect";
-import { layoutBlueprint } from "@/lib/diagram/layout";
+import { fitStage, layoutBlueprint } from "@/lib/diagram/layout";
 import BlueprintDefs from "./BlueprintDefs";
 import { ControlPlane } from "./ControlPlane";
 import { NodeCard } from "./NodeCard";
@@ -16,9 +16,6 @@ import { PodChip } from "./PodChip";
 import { NoServices, ServicePill } from "./ServiceLane";
 import { useBlueprintActivity } from "./useBlueprintActivity";
 import { BackWires, KubectlWire, SelectorWires, TrafficArcs } from "./Wires";
-
-/** Never shrink the diagram below this to fit the height; scroll instead. */
-const MIN_FIT = 0.8;
 
 interface Size {
   width: number;
@@ -83,10 +80,7 @@ export default function BlueprintScene() {
     [model, size]
   );
 
-  // Shrink a little to avoid a scrollbar; if it would still scroll at MIN_FIT,
-  // keep full size (crisp text) and scroll.
-  const ratio = layout && size ? size.height / layout.height : 1;
-  const fitScale = ratio >= 1 || ratio < MIN_FIT ? 1 : ratio;
+  const { scale: fitScale, offset: stageOffset } = layout && size ? fitStage(layout, size.height) : { scale: 1, offset: 0 };
   const servingServices = model ? model.services.filter((s) => s.serving.length > 0).length : 0;
   // Hovering a Deployment or Service spotlights its pods; the rest dims.
   const activeRef = parseInspectKey(active?.key);
@@ -114,7 +108,7 @@ export default function BlueprintScene() {
         {summary}
       </p>
       {model && layout && cluster && (
-        <div className="bp__stage" style={{ width: layout.width * fitScale, height: layout.height * fitScale }}>
+        <div className="bp__stage" style={{ width: layout.width * fitScale, height: layout.height * fitScale, marginTop: stageOffset }}>
           <svg
             className={`bp__svg bp__svg--${layout.mode} ${spot ? "bp__svg--spot" : ""}`}
             viewBox={`0 0 ${layout.width} ${layout.height}`}

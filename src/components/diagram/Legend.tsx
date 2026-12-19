@@ -95,6 +95,9 @@ export function Legend({ box, scale, stageW }: { box: Rect; scale: number; stage
               <Item icon={<span className="bp-legend__glyph bp-legend__glyph--ok">✓</span>}>Ready: passes its readiness probe</Item>
               <Item icon={<span className="bp-legend__glyph bp-legend__glyph--bad">↻3</span>}>Container restarts</Item>
               <Item icon={<span className="bp-legend__chip bp-legend__chip--node" />}>Node. 🔥 NotReady, 🚧 cordoned</Item>
+              <Item icon={<span className="bp-legend__kubelet">kubelet</span>}>
+                Kubelet: the node&apos;s agent. Starts and stops its pods, and sends the heartbeat. Red = not responding
+              </Item>
               <Item
                 icon={
                   <Swatch>

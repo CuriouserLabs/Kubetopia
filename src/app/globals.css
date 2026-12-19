@@ -517,6 +517,51 @@ code {
   .view-toggle__label { display: none; }
   .view-toggle__btn { padding: 0.3rem 0.6rem; font-size: 1rem; }
 }
+
+/* first-mission hint, hanging under the view switch */
+.view-toggle-wrap { position: relative; display: inline-flex; }
+.view-hint-region { position: absolute; top: calc(100% + 10px); left: 50%; z-index: 8; }
+.view-hint {
+  position: relative;
+  transform: translateX(-50%);
+  width: min(19rem, calc(100cqw - 1.2rem));
+  display: flex; align-items: flex-start; gap: 0.4rem;
+  background: #fff; color: var(--ink);
+  border: 2px solid var(--accent);
+  border-radius: 12px;
+  padding: 0.55rem 0.5rem 0.6rem 0.75rem;
+  box-shadow: var(--shadow);
+  font-size: 0.82rem; line-height: 1.45; font-weight: 600;
+  animation: view-hint-in 0.25s ease-out both;
+}
+/* the arrow, pointing up at the switch */
+.view-hint::before {
+  content: ""; position: absolute; top: -8px; left: calc(50% - 7px);
+  width: 12px; height: 12px;
+  background: #fff;
+  border-left: 2px solid var(--accent); border-top: 2px solid var(--accent);
+  transform: rotate(45deg);
+}
+.view-hint__text { margin: 0; flex: 1 1 auto; }
+.view-hint__close {
+  flex: none;
+  width: 1.6rem; height: 1.6rem;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: none; border-radius: 999px; background: transparent; cursor: pointer;
+  color: #64748b; font-size: 0.85rem; font-weight: 800;
+}
+.view-hint__close:hover { background: rgba(50, 108, 229, 0.1); color: var(--ink); }
+.view-hint__close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@keyframes view-hint-in {
+  from { opacity: 0; margin-top: -4px; }
+  to { opacity: 1; margin-top: 0; }
+}
+/* While the hint is open, a HUD that wrapped onto two rows (most laptop and
+   tablet widths) moves its second row (the clock, score and Sign in) below
+   the hint, and the Blueprint, which starts under the HUD, moves with it.
+   A one-row HUD has no row gap, so nothing moves. ViewToggle measures the
+   hint into --view-hint-h. */
+.hud:has(.view-hint) { row-gap: calc(var(--view-hint-h, 6.5rem) + 10px + 0.6rem); }
 /* Phone-sized scenes: a two-row HUD (nav + view, then stats) instead of four,
    so the village and the Blueprint keep most of their 46dvh. */
 @container (max-width: 560px) {
@@ -532,6 +577,13 @@ code {
 }
 @container (max-width: 400px) {
   .hud__meter { display: none; }
+}
+/* On phones the switch ends the HUD's first row: hang the hint from its right
+   edge so it stays on screen, arrow included. */
+@container (max-width: 560px) {
+  .view-hint-region { left: auto; right: 0; }
+  .view-hint { transform: none; }
+  .view-hint::before { left: auto; right: 1.1rem; }
 }
 
 /* notices (objective toasts) */
@@ -554,6 +606,10 @@ code {
 }
 
 /* node labels inside the 3D scene */
+/* Overlay over the village canvas; LabelProjector moves and shows each anchor. */
+.node-labels { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+.node-label-anchor { position: absolute; top: 0; left: 0; transform-origin: 0 0; display: none; }
+.node-label-anchor > .node-label { position: absolute; transform: translate3d(-50%, -50%, 0); }
 .node-label {
   background: rgba(255, 255, 255, 0.94);
   border-radius: 10px;
@@ -1102,6 +1158,11 @@ code {
 .bp-node__lid { fill: #23457e; transition: fill 0.4s ease; }
 .bp-node--down .bp-node__body { fill: url(#bp-node-down-fill); stroke: #b91c1c; }
 .bp-node--down .bp-node__lid { fill: #7f1d1d; }
+/* the kubelet tag, where the heartbeat wire leaves the card */
+.bp-node__kubelet rect { fill: #0b1220; stroke: #4ade80; stroke-opacity: 0.55; stroke-width: 1; transition: stroke 0.4s ease; }
+.bp-node__kubelet text { font-family: var(--font-geist-mono), monospace; font-size: 9px; font-weight: 600; fill: #86efac; letter-spacing: 0.02em; }
+.bp-node--down .bp-node__kubelet rect { stroke: #f87171; stroke-dasharray: 3 2; }
+.bp-node--down .bp-node__kubelet text { fill: #fca5a5; }
 .bp-node__alarm { fill: #ef4444; opacity: 0.25; animation: bp-alarm 1.4s ease-in-out infinite; }
 .bp-node__hazard { fill: none; stroke-width: 5; opacity: 0.9; }
 .bp-node__rack rect, .bp-node__rack line { fill: none; stroke: #7dd3fc; stroke-width: 1.5; }
@@ -1337,6 +1398,12 @@ code {
 .bp-legend__glyph--bad { color: #fca5a5; }
 .bp-legend__chip { flex: none; width: 22px; height: 14px; border-radius: 4px; border: 2px solid #3b6ea5; background: #0b162c; }
 .bp-legend__chip--svc { border-radius: 999px; border-color: #14b8a6; background: #072a2a; }
+/* the node card's kubelet tag, in miniature */
+.bp-legend__kubelet {
+  flex: none; padding: 0 5px; line-height: 13px;
+  border: 1px solid rgba(74, 222, 128, 0.55); border-radius: 999px; background: #0b1220;
+  font-family: var(--font-geist-mono), monospace; font-size: 9px; font-weight: 600; color: #86efac; letter-spacing: 0.02em;
+}
 .bp-legend__pips { flex: none; display: inline-flex; justify-content: center; gap: 2px; width: 22px; }
 .bp-legend__pips i { width: 6px; height: 6px; border-radius: 50%; border: 1.5px solid #475569; }
 .bp-legend__pips i.bp-legend__pip--ok { background: #4ade80; border-color: #4ade80; }
@@ -1347,7 +1414,7 @@ code {
 .bp--paused .bp-fx, .bp--paused .bp-fx *, .bp--paused .bp-trace__hop { animation-play-state: paused; }
 
 @media (prefers-reduced-motion: reduce) {
-  .bp, .bp *, .view-toggle__btn { animation: none !important; transition: none !important; }
+  .bp, .bp *, .view-toggle__btn, .view-hint { animation: none !important; transition: none !important; }
   .bp-pod--ready .bp-pod__halo { opacity: 0.22; }
   /* Effects become brief static highlights: nothing travels or grows. The
      root still keeps time (opacity-free) so each highlight is removed. */

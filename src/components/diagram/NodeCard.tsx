@@ -26,6 +26,9 @@ function lidPath(x: number, y: number, w: number, h: number, r: number) {
 /** Room for "cpu req" / "mem req" (7 chars of 11px mono) before the bar. */
 const METER_LABEL_W = 50;
 
+/** The "kubelet" tag at the top of the card: 7 chars of 9px mono, plus padding. */
+const KUBELET_W = 52;
+
 /** What the node's pods REQUEST, against allocatable: the scheduler's view, not live usage. */
 function Meter({ x, y, w, label, resource, requested, cap, unit, hot }: { x: number; y: number; w: number; label: string; resource: string; requested: number; cap: number; unit: string; hot: boolean }) {
   const pct = cap > 0 ? Math.min(1, requested / cap) : 0;
@@ -72,6 +75,16 @@ export const NodeCard = memo(function NodeCard(p: Props) {
       <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={16} className="bp-node__body" />
       <path d={lidPath(box.x, box.y, box.w, 10, 16)} className="bp-node__lid" />
       {p.cordoned && <rect x={box.x + 2.5} y={box.y + 2.5} width={box.w - 5} height={box.h - 5} rx={14} className="bp-node__hazard" stroke="url(#bp-hazard)" />}
+
+      {/* The node's agent, where its heartbeat wire leaves for the api-server.
+          Inside the card, so effect chips above the edge never cover it. */}
+      <g className="bp-node__kubelet">
+        <title>{down ? `kubelet on ${box.name}: not responding` : `kubelet on ${box.name}: starts and stops this node's pods, and posts its status to the api-server`}</title>
+        <rect x={box.x + box.w / 2 - KUBELET_W / 2} y={box.y + 3} width={KUBELET_W} height={13} rx={6.5} />
+        <text x={box.x + box.w / 2} y={box.y + 12.5} textAnchor="middle">
+          kubelet
+        </text>
+      </g>
 
       {/* header: rack icon, name, state, LED */}
       <g transform={`translate(${box.x + 14} ${box.y + 18})`} className="bp-node__rack">
