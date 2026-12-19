@@ -10,7 +10,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx tests/missions.test.ts && tsx tests/diagram.test.ts && tsx tests/activity.test.ts && tsx tests/inspect.test.ts"
+    "test": "tsx tests/missions.test.ts && tsx tests/diagram.test.ts && tsx tests/activity.test.ts && tsx tests/inspect.test.ts && tsx tests/view.test.ts"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.9",

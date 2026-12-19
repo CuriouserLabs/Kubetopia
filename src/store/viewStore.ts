@@ -11,6 +11,7 @@ export type ClusterView = "village" | "blueprint";
 
 const VIEW_KEY = "kubetopia-view";
 const LEGEND_KEY = "kubetopia-blueprint-legend";
+const HINT_KEY = "kubetopia-view-hint";
 
 function isView(v: unknown): v is ClusterView {
   return v === "village" || v === "blueprint";
@@ -36,6 +37,11 @@ interface ViewState {
   villageMounted: boolean;
   /** The Blueprint's legend is expanded (remembered across visits). */
   legendOpen: boolean;
+  /**
+   * The player has seen (closed) the first-mission hint at the view switch, or
+   * already found the switch themselves. Remembered across visits.
+   */
+  hintDismissed: boolean;
   /** Read the saved preferences. Idempotent. */
   hydrate: () => void;
   /** Called when a mission screen mounts: forget the previous mission's village. */
@@ -43,26 +49,39 @@ interface ViewState {
   setView: (view: ClusterView) => void;
   toggle: () => void;
   setLegendOpen: (open: boolean) => void;
+  dismissHint: () => void;
 }
 
 export const useViewStore = create<ViewState>((set, get) => ({
-  view: "village",
+  // New players start in the Blueprint: it explains the cluster, and three.js
+  // isn't downloaded until they switch to the village.
+  view: "blueprint",
   hydrated: false,
   villageMounted: false,
   legendOpen: false,
+  hintDismissed: false,
 
   hydrate: () => {
     if (get().hydrated || typeof window === "undefined") return;
     let saved: string | null = null;
     let legend: string | null = null;
+    let hint: string | null = null;
     try {
       saved = window.localStorage.getItem(VIEW_KEY);
       legend = window.localStorage.getItem(LEGEND_KEY);
+      hint = window.localStorage.getItem(HINT_KEY);
     } catch {
-      /* storage blocked — fall back to the village */
+      /* storage blocked — fall back to the Blueprint, and show the hint again */
     }
-    const view = isView(saved) ? saved : "village";
-    set({ hydrated: true, view, villageMounted: view === "village", legendOpen: legend === "open" });
+    const view = isView(saved) ? saved : "blueprint";
+    set({
+      hydrated: true,
+      view,
+      villageMounted: view === "village",
+      legendOpen: legend === "open",
+      // A saved view means the player has used the switch already.
+      hintDismissed: hint === "seen" || isView(saved),
+    });
   },
 
   resetForMission: () => set({ villageMounted: get().view === "village" }),
@@ -70,6 +89,8 @@ export const useViewStore = create<ViewState>((set, get) => ({
   setView: (view) => {
     persist(VIEW_KEY, view);
     set({ view, villageMounted: get().villageMounted || view === "village" });
+    // Using the switch (or the `view` command) means they've found it.
+    get().dismissHint();
   },
 
   toggle: () => get().setView(get().view === "village" ? "blueprint" : "village"),
@@ -77,6 +98,12 @@ export const useViewStore = create<ViewState>((set, get) => ({
   setLegendOpen: (open) => {
     persist(LEGEND_KEY, open ? "open" : "closed");
     set({ legendOpen: open });
+  },
+
+  dismissHint: () => {
+    if (get().hintDismissed) return;
+    persist(HINT_KEY, "seen");
+    set({ hintDismissed: true });
   },
 }));
 
