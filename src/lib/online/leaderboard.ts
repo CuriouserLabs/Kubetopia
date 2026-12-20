@@ -1,4 +1,4 @@
-import { levelsForTrack } from "@/lib/levels";
+import { levelsForTrack, maxMissionScore } from "@/lib/levels";
 import type { TrackId } from "@/lib/levels/types";
 import type { Progress } from "@/store/gameStore";
 
@@ -27,6 +27,10 @@ export interface CampaignStanding {
  * into their standing on a track's leaderboard. A mission counts as cleared
  * once it has earned at least one star. Kept framework-free and deterministic
  * so it can run identically on the client and (later) on a server.
+ *
+ * Each mission's stars and score are capped at what it can earn today: par
+ * times were tightened after launch, so an old best can sit above the current
+ * maximum, and the Firestore rules would refuse the whole entry for it.
  */
 export function campaignStanding(track: TrackId, progress: Progress): CampaignStanding {
   const standing: CampaignStanding = {
@@ -37,11 +41,11 @@ export function campaignStanding(track: TrackId, progress: Progress): CampaignSt
     cleanClears: 0,
   };
   for (const level of levelsForTrack(track)) {
-    const stars = progress.stars[level.id] ?? 0;
+    const stars = Math.min(progress.stars[level.id] ?? 0, 3);
     if (stars <= 0) continue; // not cleared yet
     standing.missionsCleared += 1;
     standing.totalStars += stars;
-    standing.totalScore += progress.bestScores[level.id] ?? 0;
+    standing.totalScore += Math.min(progress.bestScores[level.id] ?? 0, maxMissionScore(level));
     standing.totalTimeTicks += progress.bestTimes?.[level.id] ?? 0;
     if (progress.cleanClears?.[level.id]) standing.cleanClears += 1;
   }

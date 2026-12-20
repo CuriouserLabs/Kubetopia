@@ -11,13 +11,15 @@ import type { LevelDef } from "@/lib/levels/types";
 import type { Progress } from "@/store/gameStore";
 import { campaignBoardId, campaignStanding, LEADERBOARDS_COLLECTION } from "./leaderboard";
 import type { CampaignRun, LeaderboardEntry, LoggedCommand } from "./types";
+import { entryDisplayName, entryPhotoURL } from "./validate";
 
 /** Per-player run history. Subcollection so a player owns their whole subtree
  *  in the security rules: `kubetopia_campaign_runs/{uid}/runs/{runId}`. */
 const RUNS_COLLECTION = "kubetopia_campaign_runs";
 
-/** Never let a pathological run bloat a Firestore document. */
-const MAX_LOGGED_COMMANDS = 500;
+/** Never let a pathological run bloat a Firestore document. The Firestore
+ *  rules refuse a run with more (docs/firestore-rules.md). */
+export const MAX_LOGGED_COMMANDS = 500;
 
 export interface CampaignRunInput {
   level: LevelDef;
@@ -68,8 +70,9 @@ export function recordCampaignRun(input: CampaignRunInput): void {
   const standing = campaignStanding(track, progress);
   const entry: LeaderboardEntry & { updatedAt: unknown } = {
     uid,
-    displayName: user.displayName ?? "Anonymous SRE",
-    photoURL: user.photoURL ?? null,
+    // Shaped to pass the rules: 1–60 characters, Google profile images only.
+    displayName: entryDisplayName(user.displayName),
+    photoURL: entryPhotoURL(user.photoURL),
     track,
     ...standing,
     updatedAt: serverTimestamp(),
