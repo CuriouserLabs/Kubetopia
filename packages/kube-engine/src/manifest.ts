@@ -108,11 +108,11 @@ function applyDeployment(cluster: Cluster, doc: any): string {
     );
   }
 
-  // Kubetopia only simulates the Recreate strategy (see engine.rolloutDeployment).
+  // Only the Recreate strategy is simulated (see engine.rolloutDeployment).
   const strategy = spec.strategy?.type;
   if (strategy !== undefined && strategy !== "Recreate") {
     throw new ManifestError(
-      `The Deployment "${name}" is invalid: spec.strategy.type "${String(strategy)}" is not simulated — Kubetopia deployments always use Recreate (all old pods stop, then new ones start)`
+      `The Deployment "${name}" is invalid: spec.strategy.type "${String(strategy)}" is not simulated — simulated Deployments always use Recreate (all old pods stop, then new ones start)`
     );
   }
 

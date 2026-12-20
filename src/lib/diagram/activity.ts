@@ -14,8 +14,9 @@
  *    pods, the scheduler binding them, kubelets starting or failing them) is
  *    drawn only when the engine's own events say it happened.
  */
-import { podForLogs } from "../k8s/engine";
 import {
+  type Cluster,
+  type ClusterEvent,
   CM_ALIASES,
   DEPLOY_ALIASES,
   EP_ALIASES,
@@ -23,10 +24,10 @@ import {
   NODE_ALIASES,
   parseArgs,
   POD_ALIASES,
+  podForLogs,
   SECRET_ALIASES,
   SVC_ALIASES,
-} from "../k8s/kubectl";
-import type { Cluster, ClusterEvent } from "../k8s/types";
+} from "@curiouserlabs/kube-engine";
 
 /* ------------------------------------------------------------------ */
 /* Shared vocabulary                                                   */

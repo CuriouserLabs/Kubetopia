@@ -13,18 +13,23 @@
  * never leak into the diagram, so it can't give a mission's puzzle away.
  */
 import {
+  type Cluster,
+  type ClusterEvent,
   configErrorMessage,
   EVICT_AFTER,
   FAILED_SCHEDULING_AFTER,
+  type K8sDeployment,
+  type K8sPod,
+  type KeyRef,
   listenPortOf,
   nodeUsage,
+  type PodPhase,
   podStartupIssue,
   schedulingFailureCounts,
+  type SchedulingFailureCounts,
   schedulingFailureMessage,
   serviceHealth,
-  type SchedulingFailureCounts,
-} from "../k8s/engine";
-import type { Cluster, ClusterEvent, K8sDeployment, K8sPod, KeyRef, PodPhase } from "../k8s/types";
+} from "@curiouserlabs/kube-engine";
 import { DEPLOYMENT_HUES, podVisual } from "./palette";
 
 export type Severity = "error" | "warn";

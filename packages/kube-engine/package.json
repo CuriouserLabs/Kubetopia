@@ -1,0 +1,17 @@
+{
+  "name": "@curiouserlabs/kube-engine",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A tick-based Kubernetes cluster simulator with a kubectl console, for browsers and Node.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "tsx --test \"test/**/*.test.ts\""
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
+  }
+}

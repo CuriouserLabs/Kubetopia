@@ -17,7 +17,7 @@ import type {
 } from "./types";
 
 /* ------------------------------------------------------------------ */
-/* Construction helpers (used by level definitions)                    */
+/* Construction helpers (for building clusters in code)               */
 /* ------------------------------------------------------------------ */
 
 /** Random lowercase hex string from the Web Crypto API (browser and Node alike). */
@@ -276,11 +276,11 @@ export function terminatePod(cluster: Cluster, pod: K8sPod) {
 }
 
 /**
- * Roll a deployment. Kubetopia models ONE rollout strategy: `Recreate` — every
+ * Roll a deployment. The simulator models ONE rollout strategy: `Recreate` — every
  * old pod is stopped, then the new ones are created (so a bad release is a
  * full outage). Real Deployments default to `RollingUpdate`, which keeps old
  * pods serving while new ones prove themselves; that is not simulated, and the
- * YAML view / `describe deployment` say `Recreate` so players are not misled.
+ * YAML view / `describe deployment` say `Recreate` so users are not misled.
  */
 export function rolloutDeployment(cluster: Cluster, d: K8sDeployment) {
   for (const p of livePodsOf(cluster, d.name)) terminatePod(cluster, p);
@@ -419,8 +419,8 @@ export function tick(cluster: Cluster) {
   /* 2 — Scheduler. Critical workloads get first claim on free capacity
      (mirrors pod priority): without this, a non-critical deployment that
      scaled up earlier would permanently starve a critical app's replacement
-     pods after a rollback — e.g. level 4's analytics land-grab swallowing
-     the capacity freed by payments' own terminating pods. */
+     pods after a rollback — e.g. a batch job's scale-up swallowing the
+     capacity freed by a critical app's own terminating pods. */
   const isCritical = (p: K8sPod) =>
     cluster.deployments.find((d) => d.name === p.owner)?.critical ? 0 : 1;
   const pending = cluster.pods

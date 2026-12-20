@@ -1,4 +1,4 @@
-import { createPodFor, emptyCluster, makeDeployment, makeNode, serviceHealth } from "../k8s/engine";
+import { createPodFor, emptyCluster, makeDeployment, makeNode, serviceHealth } from "@curiouserlabs/kube-engine";
 import { deploymentHealthy, ranCommand } from "./helpers";
 import type { LevelDef } from "./types";
 

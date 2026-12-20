@@ -3,7 +3,7 @@
  * pod crates and the Blueprint's pod chips use the same table, so a red pod
  * means CrashLoopBackOff wherever you look. Pure data, no React.
  */
-import type { PodPhase } from "../k8s/types";
+import type { PodPhase } from "@curiouserlabs/kube-engine";
 
 export interface PodVisual {
   color: string;

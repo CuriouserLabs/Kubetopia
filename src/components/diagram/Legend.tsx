@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { hexPoints, type Rect } from "@/lib/diagram/geometry";
 import { podVisual } from "@/lib/diagram/palette";
-import type { PodPhase } from "@/lib/k8s/types";
+import type { PodPhase } from "@curiouserlabs/kube-engine";
 import { useViewStore } from "@/store/viewStore";
 
 const PHASES: { phase: PodPhase; ready: boolean; text: string }[] = [

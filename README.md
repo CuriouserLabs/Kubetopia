@@ -123,12 +123,14 @@ game saves live in a `kubetopia/{uid}` collection.
 | `npm run build` | Production build (all mission pages statically generated) |
 | `npm run start` | Serve the production build |
 | `npm run lint` | ESLint |
-| `npm test` | Mission completability suite (plays every mission headlessly, at both prompt and worst-case timing), then the Blueprint suites: layout invariants at every width, what the diagram may show, and command/event animation planning against the real simulator |
+| `npm test` | The simulator's own tests (`packages/kube-engine/test/`), then the mission completability suite (plays every mission headlessly, at both prompt and worst-case timing), then the Blueprint suites: layout invariants at every width, what the diagram may show, and command/event animation planning against the real simulator |
 | `npx tsx scripts/generate-brand-assets.tsx` | Regenerate the icons and social share card in `public/` |
 
 ## How the simulation works
 
-`lib/k8s/engine.ts` runs a tiny **reconciliation loop**, one `tick()` ≈ one second, mirroring the
+The simulator is its own package, `@curiouserlabs/kube-engine`, in
+[packages/kube-engine/](packages/kube-engine/): plain TypeScript with no React, DOM or network, which
+the game imports like any other dependency. Its `engine.ts` runs a tiny **reconciliation loop**, one `tick()` ≈ one second, mirroring the
 real kube controllers:
 
 1. **Deployment reconciliation** — create/delete pods to match desired replicas.
@@ -166,11 +168,20 @@ Kubetopia is honest about its shortcuts — each one is visible in the console r
 
 ## Project structure
 
-The design keeps the **simulation** (pure, framework-free TypeScript), the **content** (mission
+The design keeps the **simulation** (a separate, framework-free TypeScript package), the **content** (mission
 definitions), the **state glue** (a Zustand store) and the **presentation** (React + Three.js) in
 separate layers, so you can add missions or commands without touching the renderer.
 
 ```
+packages/
+└── kube-engine/                  # THE SIMULATOR — @curiouserlabs/kube-engine, no React, no DOM
+    ├── src/index.ts              #   the public API: the only module the game imports
+    ├── src/types.ts              #   Cluster / Node / Pod / Deployment / Service models
+    ├── src/engine.ts             #   tick()-based control loop: reconcile, schedule, evict
+    ├── src/kubectl.ts            #   forgiving kubectl parser returning terminal output
+    ├── src/manifest.ts           #   YAML apply/edit with API-server-style validation
+    └── test/                     #   its own tests (node:test), run first by `npm test`
+
 src/
 ├── app/                          # App Router: routing and metadata
 │   ├── page.tsx                  #   landing page (track portals)
@@ -180,11 +191,6 @@ src/
 │   └── globals.css               #   all styling (cartoon UI + terminal + 3D labels)
 │
 ├── lib/
-│   ├── k8s/                      # THE SIMULATOR — no React, no DOM, unit-testable
-│   │   ├── types.ts              #   Cluster / Node / Pod / Deployment / Service models
-│   │   ├── engine.ts             #   tick()-based control loop: reconcile, schedule, evict
-│   │   ├── kubectl.ts            #   forgiving kubectl parser returning terminal output
-│   │   └── manifest.ts           #   YAML apply/edit with API-server-style validation
 │   ├── diagram/                  # THE BLUEPRINT'S BRAIN — pure, unit-tested
 │   │   ├── model.ts              #   cluster → plain view model (only what kubectl would show)
 │   │   ├── layout.ts             #   view model + width → where every panel, pod and wire goes
@@ -248,8 +254,10 @@ in **both** timing profiles and run `npm test` — the slow-player profile is wh
 objectives that a later scripted event can render impossible.
 
 **Adding a `kubectl` command.** Extend the `switch` in
-[src/lib/k8s/kubectl.ts](src/lib/k8s/kubectl.ts) and, if needed, add a mutation helper in
-`engine.ts`. The terminal and objective checks need no changes.
+[packages/kube-engine/src/kubectl.ts](packages/kube-engine/src/kubectl.ts), add it to `KUBECTL_HELP`,
+and, if needed, add a mutation helper in `engine.ts`. Test it in `packages/kube-engine/test/`.
+The terminal and objective checks need no changes. Game-only console commands (`ls`, `hint`,
+`view`) live in `src/store/gameStore.ts`, never in the engine.
 
 ---
 

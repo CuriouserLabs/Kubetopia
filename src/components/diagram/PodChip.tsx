@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { hexPoints } from "@/lib/diagram/geometry";
 import { HEX_R } from "@/lib/diagram/layout";
-import type { PodPhase } from "@/lib/k8s/types";
+import type { PodPhase } from "@curiouserlabs/kube-engine";
 
 interface Props {
   name: string;

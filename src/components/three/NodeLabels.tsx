@@ -4,7 +4,7 @@ import { useCallback, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { useGameStore } from "@/store/gameStore";
-import type { K8sNode } from "@/lib/k8s/types";
+import type { K8sNode } from "@curiouserlabs/kube-engine";
 
 /**
  * Node name/status labels for the village.

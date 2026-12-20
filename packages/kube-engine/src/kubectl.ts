@@ -1,6 +1,6 @@
 /**
  * A forgiving kubectl-style command interpreter for the simulator.
- * Supports the real-world subset of commands the missions need, with the
+ * Supports a real-world subset of kubectl, with the
  * genuine syntax (aliases like `po`, `deploy`, `svc` included).
  */
 
@@ -30,7 +30,7 @@ export interface EditorRequest {
   content: string;
   /** Present when editing a live resource: apply must keep kind+name. */
   resource?: { kind: string; name: string };
-  /** Present when the YAML came from a blueprint file: save-back key. */
+  /** Present when the YAML came from one of the `files` passed to runKubectl: save-back key. */
   filename?: string;
 }
 
@@ -164,7 +164,7 @@ function getNodes(c: Cluster): CmdResult {
 interface PodListOptions {
   wide?: boolean;
   showLabels?: boolean;
-  /** `-l app=web` — only the `app` label exists in Kubetopia. */
+  /** `-l app=web` — only the `app` label exists in this simulator. */
   selector?: string;
 }
 
@@ -172,7 +172,7 @@ function getPods(c: Cluster, opts: PodListOptions = {}): CmdResult {
   let pods = c.pods;
   if (opts.selector !== undefined) {
     const m = opts.selector.match(/^app=+(.+)$/);
-    if (!m) return err(`error: unsupported selector "${opts.selector}" — Kubetopia pods only carry the "app" label (e.g. -l app=web)`);
+    if (!m) return err(`error: unsupported selector "${opts.selector}" — pods in this simulator only carry the "app" label (e.g. -l app=web)`);
     pods = pods.filter((p) => p.labels.app === m[1]);
   }
   if (pods.length === 0) return out("No resources found in default namespace.");
@@ -496,12 +496,15 @@ export function runKubectl(
   const flag = (...names: string[]) => names.map((n) => flags[n]).find((v) => v !== undefined);
   const verb = args[0];
 
-  // Kubetopia has a single namespace; be honest about anything else.
+  // `kubectl`, `kubectl help` and `kubectl --help` print the command reference, like the real CLI.
+  if (verb === undefined || verb === "help") return out(`kubectl commands this simulator supports:\n${KUBECTL_HELP}\n${SIMULATOR_NOTES}`);
+
+  // The simulator has a single namespace; be honest about anything else.
   const ns = flag("-n", "--namespace");
   if (ns !== undefined && ns !== "default") {
     return verb === "get"
       ? out(`No resources found in ${ns} namespace.`)
-      : err(`Error from server (NotFound): namespaces "${ns}" not found (Kubetopia only simulates "default")`);
+      : err(`Error from server (NotFound): namespaces "${ns}" not found (this simulator only has the "default" namespace)`);
   }
 
   switch (verb) {
@@ -564,7 +567,7 @@ export function runKubectl(
         return err(
           available.length > 0
             ? `error: the path "${filename}" does not exist. Files available: ${available.join(", ")}`
-            : `error: the path "${filename}" does not exist (this mission has no blueprint files)`
+            : `error: the path "${filename}" does not exist (no files are available)`
         );
       }
       return {
@@ -687,7 +690,7 @@ export function runKubectl(
         }
         return out(lines.join("\n"));
       }
-      return err(`deleting "${kind}" is not allowed in this mission`);
+      return err(`error: deleting "${kind}" is not supported by this simulator (only pods can be deleted)`);
     }
 
     case "scale": {
@@ -738,7 +741,7 @@ export function runKubectl(
       const d = cluster.deployments.find((x) => x.name === name);
       if (!d) return err(`Error from server (NotFound): deployments "${name}" not found`);
       if (sub === "history") {
-        // Kubetopia remembers one previous revision — enough for `rollout undo`.
+        // The simulator remembers one previous revision — enough for `rollout undo`.
         const rows = d.previousImage ? [["1", d.previousImage], ["2", d.image]] : [["1", d.image]];
         return out([`deployment.apps/${name}`, table(["REVISION", "IMAGE"], rows)].join("\n"));
       }
@@ -804,10 +807,10 @@ export function runKubectl(
     }
 
     case "top": {
-      // `top` reports LIVE usage from metrics-server, which Kubetopia does not
+      // `top` reports LIVE usage from metrics-server, which this simulator does not
       // simulate. Capacity planning here is about requests, so say so.
       return err(
-        "error: Metrics API not available (metrics-server is not installed in Kubetopia).\n" +
+        "error: Metrics API not available (metrics-server is not installed in this simulator).\n" +
           "`kubectl top` would show live usage, but the scheduler only looks at REQUESTS:\n" +
           "see the CPU-REQUESTS column of `kubectl get nodes`, or `kubectl describe node <name>`."
       );
@@ -817,12 +820,12 @@ export function runKubectl(
       return out("Client Version: v1.31.0-kubequest\nServer Version: v1.31.0-kubequest");
 
     default:
-      return err(`error: unknown command "${verb ?? ""}". Type "help" for the commands this mission supports.`);
+      return err(`error: unknown command "${verb ?? ""}" for "kubectl"\nRun 'kubectl --help' for the supported commands.`);
   }
 }
 
-export const HELP_TEXT = `Kubetopia console — supported commands
-  kubectl get nodes|pods|deployments|services|endpoints|configmaps|secrets|events|all
+/** The kubectl commands runKubectl understands, one per line, indented two spaces. */
+export const KUBECTL_HELP = `  kubectl get nodes|pods|deployments|services|endpoints|configmaps|secrets|events|all
       (aliases: no, po, deploy, svc, ep, cm)   add a name to show just one
   kubectl get pods -o wide | --show-labels | -l app=<value>
   kubectl get deployment|service|configmap|secret <name> -o yaml
@@ -834,15 +837,10 @@ export const HELP_TEXT = `Kubetopia console — supported commands
   kubectl rollout undo|restart|status|history deployment/<name>
   kubectl cordon|uncordon|drain <node>
   kubectl patch service <name> -p '{"spec":{"selector":{"app":"<value>"}}}'
-  kubectl apply -f <file.yaml>   — open a blueprint in the YAML editor & apply
-  kubectl edit deployment|service|configmap|secret <name>   — edit live YAML
-  ls        — list blueprint files in this mission
-  cat <file> — print a blueprint file
-  hint      — nudge for the current objective
-  view blueprint|village — switch between the architecture diagram and the town
-  clear     — clear the console
-  help      — this text
-Tip: "k" works as a shortcut for "kubectl". Press Tab to complete names.
-Simulator notes: one namespace (default); every Deployment uses the Recreate
+  kubectl apply -f <file.yaml>   — open the file in the YAML editor & apply
+  kubectl edit deployment|service|configmap|secret <name>   — edit live YAML`;
+
+/** Where the simulator deliberately differs from a real cluster. */
+export const SIMULATOR_NOTES = `Simulator notes: one namespace (default); every Deployment uses the Recreate
 strategy (old pods stop before new ones start); node CPU/memory columns show
 REQUESTS, which is what the scheduler counts.`;
