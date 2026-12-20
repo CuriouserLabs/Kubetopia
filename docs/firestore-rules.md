@@ -1,9 +1,9 @@
 # Firestore security rules — Kubetopia campaign tracking & leaderboards
 
-> **Status (19 December 2026):** the write validation below comes from
+> **Status (20 December 2026):** the write validation below comes from
 > [CuriouserLabs/KubeQuest#23](https://github.com/CuriouserLabs/KubeQuest/pull/23)
-> and is **not deployed yet**. Until it is, the live rules check only who
-> writes, not what. Update this note once it's deployed.
+> and is **live**: it was deployed from KubeQuest `main` (552e82b) after
+> Kubetopia#75 reached production.
 
 > **Canonical copy:** `firestore.rules` in the **KubeQuest repo**
 > (`CuriouserLabs/KubeQuest`). This file is a reference copy of its Kubetopia
