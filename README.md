@@ -123,15 +123,16 @@ game saves live in a `kubetopia/{uid}` collection.
 | `npm run build` | Production build (all mission pages statically generated) |
 | `npm run start` | Serve the production build |
 | `npm run lint` | ESLint |
-| `npm test` | The simulator's own tests (`packages/kube-engine/test/`), then the mission completability suite (plays every mission headlessly, at both prompt and worst-case timing), then the Blueprint suites: layout invariants at every width, what the diagram may show, and command/event animation planning against the real simulator |
+| `npm test` | Mission completability suite (plays every mission headlessly, at both prompt and worst-case timing), then the Blueprint suites: layout invariants at every width, what the diagram may show, and command/event animation planning against the real simulator |
 | `npx tsx scripts/generate-brand-assets.tsx` | Regenerate the icons and social share card in `public/` |
 
 ## How the simulation works
 
-The simulator is its own package, `@curiouserlabs/kube-engine`, in
-[packages/kube-engine/](packages/kube-engine/): plain TypeScript with no React, DOM or network, which
-the game imports like any other dependency. Its `engine.ts` runs a tiny **reconciliation loop**, one `tick()` ≈ one second, mirroring the
-real kube controllers:
+The simulator is a separate, open-source package,
+[`@curiouserlabs/kube-engine`](https://www.npmjs.com/package/@curiouserlabs/kube-engine), developed
+in [CuriouserLabs/kube-engine](https://github.com/CuriouserLabs/kube-engine): plain TypeScript with
+no React, DOM or network, which the game installs from npm like any other dependency. It runs a
+tiny **reconciliation loop**, one `tick()` ≈ one second, mirroring the real kube controllers:
 
 1. **Deployment reconciliation** — create/delete pods to match desired replicas.
 2. **Scheduler** — bind `Pending` pods to a `Ready`, uncordoned node with free CPU/memory
@@ -149,7 +150,9 @@ selector can be mistyped; a node can be failed by a scripted event.
 
 ### Where the simulator differs from a real cluster (on purpose)
 
-Kubetopia is honest about its shortcuts — each one is visible in the console rather than hidden:
+Kubetopia is honest about its shortcuts — each one is visible in the console rather than hidden.
+The engine's [README](https://github.com/CuriouserLabs/kube-engine#readme) keeps the full list; in
+short:
 
 - **One rollout strategy: `Recreate`.** Changing a pod template stops every old pod, then starts new
   ones, so a bad release is a full outage. Real Deployments default to `RollingUpdate`, which keeps
@@ -168,20 +171,11 @@ Kubetopia is honest about its shortcuts — each one is visible in the console r
 
 ## Project structure
 
-The design keeps the **simulation** (a separate, framework-free TypeScript package), the **content** (mission
+The design keeps the **simulation** (the `@curiouserlabs/kube-engine` package from npm), the **content** (mission
 definitions), the **state glue** (a Zustand store) and the **presentation** (React + Three.js) in
 separate layers, so you can add missions or commands without touching the renderer.
 
 ```
-packages/
-└── kube-engine/                  # THE SIMULATOR — @curiouserlabs/kube-engine, no React, no DOM
-    ├── src/index.ts              #   the public API: the only module the game imports
-    ├── src/types.ts              #   Cluster / Node / Pod / Deployment / Service models
-    ├── src/engine.ts             #   tick()-based control loop: reconcile, schedule, evict
-    ├── src/kubectl.ts            #   forgiving kubectl parser returning terminal output
-    ├── src/manifest.ts           #   YAML apply/edit with API-server-style validation
-    └── test/                     #   its own tests (node:test), run first by `npm test`
-
 src/
 ├── app/                          # App Router: routing and metadata
 │   ├── page.tsx                  #   landing page (track portals)
@@ -253,11 +247,16 @@ Then add the mission to the completability suite ([tests/missions.test.ts](tests
 in **both** timing profiles and run `npm test` — the slow-player profile is what catches
 objectives that a later scripted event can render impossible.
 
-**Adding a `kubectl` command.** Extend the `switch` in
-[packages/kube-engine/src/kubectl.ts](packages/kube-engine/src/kubectl.ts), add it to `KUBECTL_HELP`,
-and, if needed, add a mutation helper in `engine.ts`. Test it in `packages/kube-engine/test/`.
-The terminal and objective checks need no changes. Game-only console commands (`ls`, `hint`,
+**Changing the simulator or adding a `kubectl` command.** The engine lives in
+[CuriouserLabs/kube-engine](https://github.com/CuriouserLabs/kube-engine); its `AGENTS.md` has the
+rules. Change and test it there, release it (its `RELEASING.md`), then bump the exact version in
+this repository's `package.json` in a PR together with any game changes that need it. The
+terminal and objective checks need no changes. Game-only console commands (`ls`, `hint`,
 `view`) live in `src/store/gameStore.ts`, never in the engine.
+
+To try an unreleased engine in the game, run `npm pack` in your `kube-engine` checkout, then
+`npm install <path to the .tgz>` here, and do not commit that change (`npm link` creates a
+symlink outside the project, which Turbopack does not follow).
 
 ---
 
