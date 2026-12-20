@@ -10,15 +10,15 @@
  * tests/inspect.test.ts checks each field against the real describe output.
  */
 import {
+  type Cluster,
   containerNameOf,
+  envVarName,
   EVICT_AFTER,
   livePodsOf,
   nodeUsage,
   podIP,
   readyPodsOf,
-} from "../k8s/engine";
-import { envVarName } from "../k8s/manifest";
-import type { Cluster } from "../k8s/types";
+} from "@curiouserlabs/kube-engine";
 import type { BlueprintModel, Issue } from "./model";
 
 export type InspectKind = "pod" | "node" | "service" | "deployment" | "configmap" | "secret";

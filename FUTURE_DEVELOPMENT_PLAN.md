@@ -97,7 +97,8 @@ Any AI agent (or human) implementing this plan **must**:
    preserves its spirit (anyone can try the game, no account, no barrier).
 2. **Maintain the scalable, maintainable architecture and folder structure.**
    The layering that exists today is the contract:
-   - `src/lib/k8s/` — pure simulation: no React, no network, deterministic;
+   - `packages/kube-engine/` (`@curiouserlabs/kube-engine`) — pure simulation: no React, no
+     network, deterministic; a package with its own tests, to be published on npm;
    - `src/lib/levels/` (growing into `src/lib/scenarios/`) — content as data;
    - `src/store/` — state glue (Zustand);
    - `src/components/` — presentation only;

@@ -8,10 +8,15 @@
  * kubectl error or a broken route shows up here, not as a silent missing
  * animation.
  */
-import { failNode, recoverNode, tick as engineTick } from "../src/lib/k8s/engine";
-import { runKubectl } from "../src/lib/k8s/kubectl";
-import { applyYaml } from "../src/lib/k8s/manifest";
-import type { Cluster, ClusterEvent } from "../src/lib/k8s/types";
+import {
+  applyYaml,
+  type Cluster,
+  type ClusterEvent,
+  failNode,
+  recoverNode,
+  runKubectl,
+  tick as engineTick,
+} from "@curiouserlabs/kube-engine";
 import { LEVELS } from "../src/lib/levels";
 import { eventDue } from "../src/lib/levels/helpers";
 import {

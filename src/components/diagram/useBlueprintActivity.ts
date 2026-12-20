@@ -15,7 +15,7 @@ import {
   type EffectSpec,
   type Trace,
 } from "@/lib/diagram/activity";
-import type { ClusterEvent } from "@/lib/k8s/types";
+import type { ClusterEvent } from "@curiouserlabs/kube-engine";
 import { useGameStore, type GameState } from "@/store/gameStore";
 
 export type LiveEffect = EffectSpec & { id: number };

@@ -1,6 +1,6 @@
 /**
  * Core types for the simulated Kubernetes cluster.
- * The simulation is tick-based: one tick ~= one real second of game time.
+ * The simulation is tick-based: one tick ~= one second of simulated time.
  */
 
 export type PodPhase =
@@ -57,7 +57,8 @@ export interface K8sDeployment {
   memPerPod: number;
   /** Value of the `app` label stamped onto pods. */
   app: string;
-  /** Critical workloads weigh more in the town-happiness score. */
+  /** Critical workloads are scheduled first when capacity is short, like a
+   *  high PriorityClass in real Kubernetes. Hosts may also weigh them more. */
   critical?: boolean;
   /** Name of the single container in the pod template. When unset, the first
    *  dash-separated word of the deployment name is used (see containerNameOf). */
@@ -103,7 +104,7 @@ export interface K8sService {
   /** The `app` label this service selects. A typo here = outage. */
   selectorApp: string;
   port: number;
-  /** Pod port the service forwards to. Undefined (services built in level
+  /** Pod port the service forwards to. Undefined (services built in
    *  code) means 8080. Services applied from YAML default it to `port`, like
    *  the real API server. Must equal the image's listenPort to serve traffic. */
   targetPort?: number;

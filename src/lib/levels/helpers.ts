@@ -1,5 +1,4 @@
-import { podStartupIssue, readyPodsOf } from "../k8s/engine";
-import type { Cluster } from "../k8s/types";
+import { type Cluster, podStartupIssue, readyPodsOf } from "@curiouserlabs/kube-engine";
 import type { CheckCtx, ScriptedEvent } from "./types";
 
 /** True if the player ran a command matching `re` at or after `sinceTick`.

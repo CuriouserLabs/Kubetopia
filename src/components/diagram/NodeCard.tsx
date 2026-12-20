@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { EVICT_AFTER } from "@/lib/k8s/engine";
+import { EVICT_AFTER } from "@curiouserlabs/kube-engine";
 import type { NodeBox } from "@/lib/diagram/layout";
 import { BP } from "@/lib/diagram/palette";
 import { fit, sameValue } from "./svgText";

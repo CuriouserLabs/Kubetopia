@@ -5,7 +5,7 @@ import { inspect, parseInspectKey, type InspectTone } from "@/lib/diagram/inspec
 import { HEX_R, type BlueprintLayout } from "@/lib/diagram/layout";
 import type { BlueprintModel } from "@/lib/diagram/model";
 import type { Rect } from "@/lib/diagram/geometry";
-import type { Cluster } from "@/lib/k8s/types";
+import type { Cluster } from "@curiouserlabs/kube-engine";
 import { resolver } from "./Effects";
 
 /** An inspected object, and the on-screen room around it when it was picked. */

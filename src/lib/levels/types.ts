@@ -1,4 +1,4 @@
-import type { Cluster } from "../k8s/types";
+import type { Cluster } from "@curiouserlabs/kube-engine";
 
 /** Cast of recurring characters — each has a cartoon portrait in the UI. */
 export type SpeakerId =
