@@ -17,13 +17,18 @@
  * When adding a mission, add BOTH profiles. If an objective can be
  * invalidated by a later scripted event, the slow run is what catches it.
  */
-import { emptyCluster, failNode, makeDeployment, makeNode, podForLogs, recoverNode, serviceHealth, tick as engineTick } from "../src/lib/k8s/engine";
-import { runKubectl } from "../src/lib/k8s/kubectl";
-import { applyYaml, deploymentToYaml } from "../src/lib/k8s/manifest";
+import {
+  applyYaml,
+  type Cluster,
+  deploymentToYaml,
+  recoverNode,
+  runKubectl,
+  serviceHealth,
+  tick as engineTick,
+} from "@curiouserlabs/kube-engine";
 import { LEVELS } from "../src/lib/levels";
 import { eventDue } from "../src/lib/levels/helpers";
 import type { CommandEntry, LevelDef } from "../src/lib/levels/types";
-import type { Cluster } from "../src/lib/k8s/types";
 
 /* ------------------------------ harness ------------------------------ */
 
@@ -632,24 +637,6 @@ console.log("\n— Review fixes —");
   }
 }
 
-{ // #48: logs deployment/<name> reads a pod on a Ready node when there is one
-  const c = emptyCluster();
-  c.nodes.push(makeNode("control-plane", { roles: "control-plane" }), makeNode("worker-1"), makeNode("worker-2"));
-  c.registry = { "web:1.0": { exists: true, logs: ["web: serving"] } };
-  c.deployments.push(makeDeployment("web", { replicas: 2, image: "web:1.0" }));
-  for (let i = 0; i < 6; i++) engineTick(c);
-  const [first, second] = c.pods; // the pod kubectl used to pick, whatever its node
-  failNode(c, first.nodeName!);
-  const res = runKubectl(c, "kubectl logs deployment/web");
-  expect(
-    first.nodeName !== second.nodeName && podForLogs(c, "web")?.name === second.name && res.ok && res.output.includes("web: serving"),
-    "logs deployment/web skips the pod on the NotReady node"
-  );
-  failNode(c, second.nodeName!);
-  const none = runKubectl(c, "kubectl logs deployment/web");
-  expect(!none.ok && none.output.startsWith("Error from server"), "logs deployment/web fails when every pod's node is NotReady");
-}
-
 /** `kubectl get pods` as rows of { name, status, restarts }. */
 function podRows(c: Cluster) {
   return runKubectl(c, "kubectl get pods").output.split("\n").slice(1).map((line) => {
@@ -716,32 +703,6 @@ crashLoopThroughRestarts(9, "pharmacy", 'config key "formulary.version" not foun
   expect(
     before > 0 && after > 0 && runningAfter > 0 && !wrong,
     `[1] #61 a scaled-up bakery-web pod: no crash warning in describe before its first crash, a warning after it${wrong ? ` (${wrong})` : ""}`
-  );
-}
-
-{ // #61: a brand-new pod is still ContainerCreating before its first start; from then on its logs never go away
-  const c = emptyCluster();
-  c.nodes.push(makeNode("control-plane", { roles: "control-plane" }), makeNode("worker-1"));
-  c.registry = { "boom:1.0": { exists: true, crashes: true, logs: ["boom: out of fuses"] } };
-  c.deployments.push(makeDeployment("boom", { replicas: 1, image: "boom:1.0" }));
-  engineTick(c); // created, scheduled, and creating its container
-  const [first] = podRows(c);
-  const early = runKubectl(c, `kubectl logs ${first.name}`);
-  expect(
-    first.status === "ContainerCreating" && first.restarts === 0 && !early.ok && early.output.includes("waiting to start: ContainerCreating"),
-    "#61 a brand-new pod shows ContainerCreating, with no logs yet, before its first start"
-  );
-  const pod = c.pods[0];
-  let started = false, noLogs = "";
-  for (let i = 0; i < 40; i++) {
-    engineTick(c);
-    started ||= pod.phase === "Running";
-    const logs = runKubectl(c, `kubectl logs ${pod.name}`);
-    if (started && (!logs.ok || !logs.output.includes("out of fuses"))) noLogs ||= `${pod.phase} at tick ${c.tick}: ${logs.output.split("\n")[0]}`;
-  }
-  expect(
-    started && pod.restarts >= 2 && !noLogs,
-    `#61 kubectl logs succeeds at every tick after the first start, across restarts${noLogs ? ` (failed: ${noLogs})` : ""}`
   );
 }
 

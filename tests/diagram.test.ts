@@ -8,9 +8,16 @@
  * the diagram must show, and the truthfulness rule: no hidden simulator fact
  * may appear before kubectl itself would reveal it.
  */
-import { emptyCluster, FAILED_SCHEDULING_AFTER, failNode, makeDeployment, makeNode, tick as engineTick } from "../src/lib/k8s/engine";
-import { runKubectl } from "../src/lib/k8s/kubectl";
-import type { Cluster } from "../src/lib/k8s/types";
+import {
+  type Cluster,
+  emptyCluster,
+  FAILED_SCHEDULING_AFTER,
+  failNode,
+  makeDeployment,
+  makeNode,
+  runKubectl,
+  tick as engineTick,
+} from "@curiouserlabs/kube-engine";
 import { LEVELS } from "../src/lib/levels";
 import { eventDue } from "../src/lib/levels/helpers";
 import { contains, overlaps, type Rect } from "../src/lib/diagram/geometry";

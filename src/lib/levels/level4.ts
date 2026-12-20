@@ -3,7 +3,7 @@ import {
   makeDeployment,
   makeNode,
   rolloutDeployment,
-} from "../k8s/engine";
+} from "@curiouserlabs/kube-engine";
 import { deploymentHealthy, noPendingPods, ranCommand } from "./helpers";
 import type { LevelDef } from "./types";
 

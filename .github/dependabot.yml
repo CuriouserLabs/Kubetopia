@@ -6,8 +6,12 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 5
     groups:
+      # The simulator gets its own PRs: the mission suites in CI prove each upgrade.
+      kube-engine:
+        patterns: ["@curiouserlabs/kube-engine"]
       minor-and-patch:
         update-types: ["minor", "patch"]
+        exclude-patterns: ["@curiouserlabs/kube-engine"]
 
   - package-ecosystem: "github-actions"
     directory: "/"

@@ -7,7 +7,7 @@
  * loop), against an in-memory localStorage and no signed-in user.
  */
 import { OUTRO_TICKS, useGameStore, type EditorState } from "../src/store/gameStore";
-import { readyPodsOf } from "../src/lib/k8s/engine";
+import { readyPodsOf } from "@curiouserlabs/kube-engine";
 import { LEVELS } from "../src/lib/levels";
 import type { LevelDef } from "../src/lib/levels/types";
 

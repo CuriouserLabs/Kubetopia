@@ -8,9 +8,7 @@
  * Secret's value, and only name the port an app listens on when `describe
  * service` already has.
  */
-import { tick as engineTick } from "../src/lib/k8s/engine";
-import { runKubectl } from "../src/lib/k8s/kubectl";
-import type { Cluster } from "../src/lib/k8s/types";
+import { type Cluster, runKubectl, tick as engineTick } from "@curiouserlabs/kube-engine";
 import { LEVELS } from "../src/lib/levels";
 import { eventDue } from "../src/lib/levels/helpers";
 import { buildBlueprintModel, type BlueprintModel } from "../src/lib/diagram/model";

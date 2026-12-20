@@ -97,7 +97,9 @@ Any AI agent (or human) implementing this plan **must**:
    preserves its spirit (anyone can try the game, no account, no barrier).
 2. **Maintain the scalable, maintainable architecture and folder structure.**
    The layering that exists today is the contract:
-   - `src/lib/k8s/` — pure simulation: no React, no network, deterministic;
+   - `@curiouserlabs/kube-engine` (its own repository, CuriouserLabs/kube-engine, installed
+     from npm) — pure simulation: no React, no network, deterministic; changed and
+     released there, then bumped here;
    - `src/lib/levels/` (growing into `src/lib/scenarios/`) — content as data;
    - `src/store/` — state glue (Zustand);
    - `src/components/` — presentation only;
@@ -133,7 +135,7 @@ incidents" — while everything still runs locally.*
   seed**. The current campaign becomes a set of *scripted* scenarios on the
   same model — story pages, portraits and events intact (Principle 1).
 - Make the engine run **deterministically from a seed** (seeded RNG for pod
-  names and timings) and record a **run log**: every command with its tick,
+  names and timings; this is engine work, done in CuriouserLabs/kube-engine) and record a **run log**: every command with its tick,
   plus the final score. Add `replay(seed, log) → score` that reproduces
   results exactly — the anti-cheat and replay-sharing foundation, built while
   everything is still simple.

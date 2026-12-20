@@ -3,7 +3,7 @@
 import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import type { K8sNode, K8sPod } from "@/lib/k8s/types";
+import type { K8sNode, K8sPod } from "@curiouserlabs/kube-engine";
 import { podVisual } from "@/lib/diagram/palette";
 import { seeded, seededStr } from "@/lib/three/rand";
 import { toonGradient } from "@/lib/three/toon";

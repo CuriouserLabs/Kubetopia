@@ -1,16 +1,35 @@
 "use client";
 
 import { create } from "zustand";
-import { serviceHealth, tick as engineTick } from "@/lib/k8s/engine";
-import type { Cluster } from "@/lib/k8s/types";
-import { HELP_TEXT, runKubectl, type EditorRequest } from "@/lib/k8s/kubectl";
-import { applyYaml, ManifestError } from "@/lib/k8s/manifest";
+import {
+  applyYaml,
+  type Cluster,
+  type EditorRequest,
+  KUBECTL_HELP,
+  ManifestError,
+  runKubectl,
+  serviceHealth,
+  SIMULATOR_NOTES,
+  tick as engineTick,
+} from "@curiouserlabs/kube-engine";
 import { getLevel, levelsForTrack, TIME_BONUS_PER_TICK, trackOf } from "@/lib/levels";
 import { eventDue } from "@/lib/levels/helpers";
 import type { CommandEntry, LevelDef, SpeakerId } from "@/lib/levels/types";
 import { saveCloudProgress } from "@/lib/firebase/progress";
 import { recordCampaignRun } from "@/lib/online/campaignRuns";
 import { parseViewCommand, useViewStore } from "./viewStore";
+
+/** The console's `help`: the engine's kubectl reference plus the game's own commands. */
+const HELP_TEXT = `Kubetopia console — supported commands
+${KUBECTL_HELP}
+  ls        — list blueprint files in this mission
+  cat <file> — print a blueprint file
+  hint      — nudge for the current objective
+  view blueprint|village — switch between the architecture diagram and the town
+  clear     — clear the console
+  help      — this text
+Tip: "k" works as a shortcut for "kubectl". Press Tab to complete names.
+${SIMULATOR_NOTES}`;
 
 export interface TerminalLine {
   kind: "cmd" | "out" | "err" | "sys";

@@ -128,8 +128,11 @@ game saves live in a `kubetopia/{uid}` collection.
 
 ## How the simulation works
 
-`lib/k8s/engine.ts` runs a tiny **reconciliation loop**, one `tick()` ≈ one second, mirroring the
-real kube controllers:
+The simulator is a separate, open-source package,
+[`@curiouserlabs/kube-engine`](https://www.npmjs.com/package/@curiouserlabs/kube-engine), developed
+in [CuriouserLabs/kube-engine](https://github.com/CuriouserLabs/kube-engine): plain TypeScript with
+no React, DOM or network, which the game installs from npm like any other dependency. It runs a
+tiny **reconciliation loop**, one `tick()` ≈ one second, mirroring the real kube controllers:
 
 1. **Deployment reconciliation** — create/delete pods to match desired replicas.
 2. **Scheduler** — bind `Pending` pods to a `Ready`, uncordoned node with free CPU/memory
@@ -147,7 +150,9 @@ selector can be mistyped; a node can be failed by a scripted event.
 
 ### Where the simulator differs from a real cluster (on purpose)
 
-Kubetopia is honest about its shortcuts — each one is visible in the console rather than hidden:
+Kubetopia is honest about its shortcuts — each one is visible in the console rather than hidden.
+The engine's [README](https://github.com/CuriouserLabs/kube-engine#readme) keeps the full list; in
+short:
 
 - **One rollout strategy: `Recreate`.** Changing a pod template stops every old pod, then starts new
   ones, so a bad release is a full outage. Real Deployments default to `RollingUpdate`, which keeps
@@ -166,7 +171,7 @@ Kubetopia is honest about its shortcuts — each one is visible in the console r
 
 ## Project structure
 
-The design keeps the **simulation** (pure, framework-free TypeScript), the **content** (mission
+The design keeps the **simulation** (the `@curiouserlabs/kube-engine` package from npm), the **content** (mission
 definitions), the **state glue** (a Zustand store) and the **presentation** (React + Three.js) in
 separate layers, so you can add missions or commands without touching the renderer.
 
@@ -180,11 +185,6 @@ src/
 │   └── globals.css               #   all styling (cartoon UI + terminal + 3D labels)
 │
 ├── lib/
-│   ├── k8s/                      # THE SIMULATOR — no React, no DOM, unit-testable
-│   │   ├── types.ts              #   Cluster / Node / Pod / Deployment / Service models
-│   │   ├── engine.ts             #   tick()-based control loop: reconcile, schedule, evict
-│   │   ├── kubectl.ts            #   forgiving kubectl parser returning terminal output
-│   │   └── manifest.ts           #   YAML apply/edit with API-server-style validation
 │   ├── diagram/                  # THE BLUEPRINT'S BRAIN — pure, unit-tested
 │   │   ├── model.ts              #   cluster → plain view model (only what kubectl would show)
 │   │   ├── layout.ts             #   view model + width → where every panel, pod and wire goes
@@ -247,9 +247,16 @@ Then add the mission to the completability suite ([tests/missions.test.ts](tests
 in **both** timing profiles and run `npm test` — the slow-player profile is what catches
 objectives that a later scripted event can render impossible.
 
-**Adding a `kubectl` command.** Extend the `switch` in
-[src/lib/k8s/kubectl.ts](src/lib/k8s/kubectl.ts) and, if needed, add a mutation helper in
-`engine.ts`. The terminal and objective checks need no changes.
+**Changing the simulator or adding a `kubectl` command.** The engine lives in
+[CuriouserLabs/kube-engine](https://github.com/CuriouserLabs/kube-engine); its `AGENTS.md` has the
+rules. Change and test it there, release it (its `RELEASING.md`), then bump the exact version in
+this repository's `package.json` in a PR together with any game changes that need it. The
+terminal and objective checks need no changes. Game-only console commands (`ls`, `hint`,
+`view`) live in `src/store/gameStore.ts`, never in the engine.
+
+To try an unreleased engine in the game, run `npm pack` in your `kube-engine` checkout, then
+`npm install <path to the .tgz>` here, and do not commit that change (`npm link` creates a
+symlink outside the project, which Turbopack does not follow).
 
 ---
 

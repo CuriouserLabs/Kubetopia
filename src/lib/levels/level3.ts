@@ -4,7 +4,7 @@ import {
   makeDeployment,
   makeNode,
   recoverNode,
-} from "../k8s/engine";
+} from "@curiouserlabs/kube-engine";
 import {
   deploymentHealthy,
   nodeBackInService,

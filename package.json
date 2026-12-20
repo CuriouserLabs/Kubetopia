@@ -14,6 +14,7 @@
     "test": "tsx tests/missions.test.ts && tsx tests/diagram.test.ts && tsx tests/activity.test.ts && tsx tests/inspect.test.ts && tsx tests/view.test.ts && tsx tests/outro.test.ts && tsx tests/leaderboard.test.ts"
   },
   "dependencies": {
+    "@curiouserlabs/kube-engine": "0.1.1",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
     "firebase": "^13.5.1",
@@ -21,7 +22,6 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "three": "^0.187.0",
-    "yaml": "^2.9.1",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
