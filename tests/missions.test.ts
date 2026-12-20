@@ -48,15 +48,56 @@ function start(level: LevelDef): Sim {
   return { level, cluster: level.buildCluster(), commands: [], completed: [], completedAt: {}, fired: new Set(), warnings: [] };
 }
 
+/**
+ * Invariant (#62): a live pod always runs its Deployment's current image.
+ * Every image change goes through rolloutDeployment, which stops every live
+ * pod; replacements are created with the new image. So a pod restart never
+ * needs to (and never does) change a pod's image.
+ */
+const imageViolations: string[] = [];
+function checkPodImages(sim: Sim) {
+  for (const pod of sim.cluster.pods) {
+    if (pod.phase === "Terminating") continue;
+    const owner = sim.cluster.deployments.find((d) => d.name === pod.owner);
+    if (owner && pod.image !== owner.image) {
+      imageViolations.push(`[${sim.level.id}] ${sim.level.name} tick ${sim.cluster.tick}: ${pod.name} (${pod.phase}) runs ${pod.image}, deployment has ${owner.image}`);
+    }
+  }
+}
+
+/**
+ * Invariant (#61): ContainerCreating is always a pod's first start. The
+ * kubelet restarts a crashed container in place (CrashLoopBackOff → Running),
+ * so a live pod with restarts > 0 is never ContainerCreating. The Blueprint
+ * relies on this: it draws every ContainerCreating pod as an image pull.
+ */
+const creatingViolations: string[] = [];
+function checkRestartsInPlace(sim: Sim) {
+  for (const pod of sim.cluster.pods) {
+    if (pod.phase === "ContainerCreating" && pod.restarts > 0) {
+      creatingViolations.push(`[${sim.level.id}] ${sim.level.name} tick ${sim.cluster.tick}: ${pod.name} is ContainerCreating with ${pod.restarts} restarts`);
+    }
+  }
+}
+
+/** Every per-tick invariant, checked at the same points of each tick. */
+function checkInvariants(sim: Sim) {
+  checkPodImages(sim);
+  checkRestartsInPlace(sim);
+}
+
 /** One game tick, mirroring gameStore.stepTick. */
 function step(sim: Sim) {
+  checkInvariants(sim); // after the player's commands, before the engine could touch any pod
   engineTick(sim.cluster);
+  checkInvariants(sim);
   sim.level.events.forEach((ev, i) => {
     if (!sim.fired.has(i) && eventDue(ev, sim.cluster.tick, sim.completedAt)) {
       sim.fired.add(i);
       ev.mutate?.(sim.cluster);
     }
   });
+  checkInvariants(sim);
   const ctx = {
     cluster: sim.cluster,
     commands: sim.commands,
@@ -609,6 +650,101 @@ console.log("\n— Review fixes —");
   expect(!none.ok && none.output.startsWith("Error from server"), "logs deployment/web fails when every pod's node is NotReady");
 }
 
+/** `kubectl get pods` as rows of { name, status, restarts }. */
+function podRows(c: Cluster) {
+  return runKubectl(c, "kubectl get pods").output.split("\n").slice(1).map((line) => {
+    const [name, , status, restarts] = line.trim().split(/\s+/);
+    return { name, status, restarts: Number(restarts) };
+  });
+}
+
+/**
+ * #61: a mission's crash loop, left alone for 60 ticks. The kubelet restarts
+ * the container in place, so through every restart kubectl shows the crash and
+ * the app's logs (`logLine` is in them), never ContainerCreating.
+ */
+function crashLoopThroughRestarts(levelId: number, owner: string, logLine: string) {
+  const sim = start(byId(levelId)); // its pods crash-loop from the start
+  const label = `[${levelId}] #61 ${owner}`;
+  const pods = () => sim.cluster.pods.filter((p) => p.owner === owner);
+  const before = new Map(pods().map((p) => [p.name, p.restarts]));
+  const statuses = new Set<string>();
+  let creating = "", noLogs = "", noWarning = "";
+  for (let i = 0; i < 60; i++) {
+    step(sim);
+    for (const row of podRows(sim.cluster)) {
+      if (row.restarts > 0) statuses.add(row.status);
+      if (row.restarts > 0 && row.status === "ContainerCreating") creating ||= `${row.name} at tick ${sim.cluster.tick}`;
+    }
+    for (const p of pods()) {
+      const logs = runKubectl(sim.cluster, `kubectl logs ${p.name}`);
+      if (!logs.ok || !logs.output.includes(logLine)) noLogs ||= `${p.name} (${p.phase}) at tick ${sim.cluster.tick}: ${logs.output.split("\n")[0]}`;
+      const described = runKubectl(sim.cluster, `kubectl describe pod ${p.name}`).output;
+      if (!described.includes("container keeps crashing")) noWarning ||= `${p.name} (${p.phase}) at tick ${sim.cluster.tick}`;
+    }
+  }
+  const restarted = before.size > 0 && pods().every((p) => p.restarts >= (before.get(p.name) ?? 0) + 2);
+  expect(restarted && statuses.has("CrashLoopBackOff") && statuses.has("Running"), `${label} restarts at least twice, shown as CrashLoopBackOff then Running`);
+  expect(!creating, `${label}: a pod with restarts > 0 never shows ContainerCreating in kubectl get pods${creating ? ` (${creating})` : ""}`);
+  expect(!noLogs, `${label}: kubectl logs on a crash-looping pod prints the app's logs at every tick${noLogs ? ` (failed: ${noLogs})` : ""}`);
+  expect(!noWarning, `${label}: kubectl describe pod keeps the crash warning through a restart${noWarning ? ` (lost: ${noWarning})` : ""}`);
+}
+crashLoopThroughRestarts(1, "bakery-web", "croissant_db_v2"); // first-shift: a crashing image
+crashLoopThroughRestarts(9, "pharmacy", 'config key "formulary.version" not found'); // an optional ConfigMap key is missing
+
+{ // #61 review: describe pod warns about a crash only once the container has crashed
+  const sim = start(byId(1));
+  const old = new Set(sim.cluster.pods.map((p) => p.name));
+  run(sim, "kubectl scale deployment/bakery-web --replicas=4");
+  const warns = (name: string) => runKubectl(sim.cluster, `kubectl describe pod ${name}`).output.includes("container keeps crashing");
+  let before = 0, after = 0, runningAfter = 0;
+  let wrong = "";
+  for (let i = 0; i < 40; i++) {
+    step(sim);
+    for (const p of sim.cluster.pods.filter((x) => !old.has(x.name) && x.phase !== "Terminating")) {
+      const warned = warns(p.name);
+      if (p.phase === "Running" && p.restarts === 0) {
+        before++;
+        if (warned) wrong ||= `${p.name} warned at tick ${sim.cluster.tick}, before its first crash`;
+      } else if (p.restarts > 0 && (p.phase === "Running" || p.phase === "CrashLoopBackOff")) {
+        after++;
+        if (p.phase === "Running") runningAfter++;
+        if (!warned) wrong ||= `${p.name} (${p.phase}, restarts ${p.restarts}) had no warning at tick ${sim.cluster.tick}`;
+      }
+    }
+  }
+  expect(
+    before > 0 && after > 0 && runningAfter > 0 && !wrong,
+    `[1] #61 a scaled-up bakery-web pod: no crash warning in describe before its first crash, a warning after it${wrong ? ` (${wrong})` : ""}`
+  );
+}
+
+{ // #61: a brand-new pod is still ContainerCreating before its first start; from then on its logs never go away
+  const c = emptyCluster();
+  c.nodes.push(makeNode("control-plane", { roles: "control-plane" }), makeNode("worker-1"));
+  c.registry = { "boom:1.0": { exists: true, crashes: true, logs: ["boom: out of fuses"] } };
+  c.deployments.push(makeDeployment("boom", { replicas: 1, image: "boom:1.0" }));
+  engineTick(c); // created, scheduled, and creating its container
+  const [first] = podRows(c);
+  const early = runKubectl(c, `kubectl logs ${first.name}`);
+  expect(
+    first.status === "ContainerCreating" && first.restarts === 0 && !early.ok && early.output.includes("waiting to start: ContainerCreating"),
+    "#61 a brand-new pod shows ContainerCreating, with no logs yet, before its first start"
+  );
+  const pod = c.pods[0];
+  let started = false, noLogs = "";
+  for (let i = 0; i < 40; i++) {
+    engineTick(c);
+    started ||= pod.phase === "Running";
+    const logs = runKubectl(c, `kubectl logs ${pod.name}`);
+    if (started && (!logs.ok || !logs.output.includes("out of fuses"))) noLogs ||= `${pod.phase} at tick ${c.tick}: ${logs.output.split("\n")[0]}`;
+  }
+  expect(
+    started && pod.restarts >= 2 && !noLogs,
+    `#61 kubectl logs succeeds at every tick after the first start, across restarts${noLogs ? ` (failed: ${noLogs})` : ""}`
+  );
+}
+
 /* ----------------------- review fixes: missions ------------------------ */
 
 { // CKAD5: six triage desks must NOT fit while the gift shop is untouched
@@ -705,6 +841,14 @@ console.log("\n— Fast player (scripted events arrive early) —");
   stepTo(sim, 70);
   expect(sim.completed.length === 4 && sim.cluster.tick < 85, "[11] fast clear finishes before the old tick-85 gate");
 }
+
+/* ----------------------------- invariants ----------------------------- */
+
+console.log("\n— Invariants —");
+for (const v of imageViolations.slice(0, 10)) console.log(`  ✗ ${v}`);
+expect(imageViolations.length === 0, "every live pod runs its deployment's current image, after every tick of every scenario");
+for (const v of creatingViolations.slice(0, 10)) console.log(`  ✗ ${v}`);
+expect(creatingViolations.length === 0, "no live pod is ever ContainerCreating with restarts > 0, after every tick of every scenario");
 
 /* -------------------------------- exit -------------------------------- */
 

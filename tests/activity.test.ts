@@ -8,7 +8,7 @@
  * kubectl error or a broken route shows up here, not as a silent missing
  * animation.
  */
-import { failNode, tick as engineTick } from "../src/lib/k8s/engine";
+import { failNode, recoverNode, tick as engineTick } from "../src/lib/k8s/engine";
 import { runKubectl } from "../src/lib/k8s/kubectl";
 import { applyYaml } from "../src/lib/k8s/manifest";
 import type { Cluster, ClusterEvent } from "../src/lib/k8s/types";
@@ -240,6 +240,21 @@ const only = <T extends EffectSpec["type"]>(specs: EffectSpec[], type: T) => spe
   const rLegs = only(rejected, "packet")[0].legs;
   ok = check(rLegs.length === 2 && rLegs[1].tone === "red" && only(rejected, "organ").some((o) => o.organ === "apiserver" && o.tone === "red"), "a rejected request bounces off the api-server in red") && ok;
 
+  // logs to a NotReady node: the api-server accepts it and goes to that node's kubelet, which never answers.
+  const timeout = 'Error from server: Get "https://worker-2:10250/containerLogs/default/web-a/web": dial tcp worker-2:10250: i/o timeout (node worker-2 is NotReady: its kubelet is not responding)';
+  const dead = planEffects({ ...none, commands: [classifyCommand("kubectl logs web-a", false, timeout)] }, fakeLookup({ podNode: () => "worker-1" }));
+  const dLegs = only(dead, "packet")[0].legs;
+  ok = check(
+    dLegs.length === 4 && dLegs.slice(1, 3).every((l) => l.path.kind === "heartbeat" && l.path.node === "worker-2") && dLegs[1].reverse && !dLegs[2].reverse,
+    "logs to a NotReady node ride out to the node the error names, and back"
+  ) && ok;
+  ok = check(dLegs.map((l) => l.tone).join(" ") === "sky sky red red", `the packet turns red only on its way back from the node: ${dLegs.map((l) => l.tone).join(" ")}`) && ok;
+  ok = check(only(dead, "organ").every((o) => o.organ !== "apiserver" || o.tone === "sky"), "the api-server is not marked red: it did its job") && ok;
+  const deadNode = only(dead, "focus").find((f) => f.target.kind === "node");
+  ok = check(deadNode?.target.name === "worker-2" && deadNode.tone === "red" && deadNode.mark === "✗ unreachable", "the unreachable node is marked ✗ unreachable") && ok;
+  const notFound = classifyCommand("kubectl logs nope", false, 'Error from server (NotFound): pods "nope" not found');
+  ok = check(notFound.cls === "rejected" && notFound.unreachable === undefined && only(planEffects({ ...none, commands: [notFound] }, fakeLookup()), "packet")[0].legs.length === 2, "logs for a pod that doesn't exist still bounce off the api-server") && ok;
+
   const invalid = planEffects({ ...none, commands: [classifyCommand("kubectl scale deployment/web", false, "usage: kubectl scale …")] }, fakeLookup());
   ok = check(only(invalid, "packet").length === 0 && only(invalid, "organ")[0]?.organ === "kubectl", "a client-side error never leaves kubectl") && ok;
   ok = check(planEffects({ ...none, commands: [classifyCommand("kubectl apply -f x.yaml", true)] }, fakeLookup()).length === 0, "opening the review editor draws nothing") && ok;
@@ -392,16 +407,40 @@ const labelOf = (t: Trace, key: string) => t.hops.find((h) => h.key === key)?.la
   ok = check(!drained.hops.some((h) => h.label.includes("worker-2")), `a NotReady node's kubelet is never credited: ${drained.hops.map((h) => h.label).join(" › ")}`) && ok;
   ok = check(drained.hops.some((h) => h.key === "ctrl") && drained.hops.some((h) => h.key === "sched"), "drained pods are recreated and rescheduled elsewhere") && ok;
 
-  // Logs from a dead node: the api-server can't reach its kubelet, so the request fails.
+  // Logs from a dead node (CKA 3): the api-server accepts the request and
+  // goes to the node's kubelet, which never answers. The console's error
+  // names that node, so the trace does too.
   const dark = bySlug("blackout-at-midnight").buildCluster();
   for (let i = 0; i < 8; i++) engineTick(dark);
   failNode(dark, "worker-2");
   const stranded = dark.pods.find((p) => p.nodeName === "worker-2" && p.owner === "water-plant")!;
-  const darkLogs = traceRun(dark, `kubectl logs ${stranded.name}`, 0);
-  ok = check(darkLogs.cls === "rejected" && keys(darkLogs) === "api" && darkLogs.hops[0].tone === "red", `logs from a NotReady node stop red at the api-server: ${keys(darkLogs)}`) && ok;
+  const darkRun = drive(dark, `kubectl logs ${stranded.name}`);
+  ok = check(!darkRun.res.ok && /i\/o timeout/.test(darkRun.res.output), `kubectl logs to a NotReady node times out: ${darkRun.res.output}`) && ok;
+  ok = check(darkRun.cmd.cls === "rejected" && darkRun.cmd.via === "kubelet" && darkRun.cmd.unreachable === "worker-2", `the timeout keeps the node it names: ${darkRun.cmd.unreachable}`) && ok;
+  const darkLogs = startTrace(1, darkRun.cmd, clusterLookup(dark));
+  const hopsText = (t: Trace) => t.hops.map((h) => h.label).join(" › ");
+  ok = check(hopsText(darkLogs) === "api-server › kubelet@worker-2 ✗ unreachable", `logs to a NotReady node fail at its kubelet: ${hopsText(darkLogs)}`) && ok;
+  ok = check(darkLogs.hops.map((h) => h.tone).join(" ") === "sky red", "the api-server hop is sky, the kubelet hop red") && ok;
+  const darkFx = only(planEffects({ commands: [darkRun.cmd], events: darkRun.events, incidents: [], applied: false }, clusterLookup(dark)), "packet")[0].legs;
+  ok = check(darkFx.some((l) => l.path.kind === "heartbeat" && l.path.node === "worker-2"), "the packet's legs reach worker-2") && ok;
   const viaDeploy = traceRun(dark, "kubectl logs deployment/water-plant", 0);
   const read = dark.pods.find((p) => p.name === clusterLookup(dark).firstPodOf("water-plant"));
   ok = check(viaDeploy.cls === "read" && !!read && labelOf(viaDeploy, "kubelet") === `kubelet@${read.nodeName}` && read.nodeName !== "worker-2", `logs deployment/<name> is traced to the live pod it reads: ${labelOf(viaDeploy, "kubelet")}`) && ok;
+  // Every pod of the Deployment on a NotReady node: the trace names the node of the pod kubectl picked.
+  failNode(dark, "worker-1");
+  const picked = dark.pods.find((p) => p.name === clusterLookup(dark).firstPodOf("water-plant"))!;
+  const allDark = drive(dark, "kubectl logs deployment/water-plant");
+  const allDarkTrace = startTrace(1, allDark.cmd, clusterLookup(dark));
+  ok = check(
+    allDark.res.output.includes(`dial tcp ${picked.nodeName}:10250`) && hopsText(allDarkTrace) === `api-server › kubelet@${picked.nodeName} ✗ unreachable`,
+    `logs deployment/<name> with every pod's node NotReady names the picked pod's node: ${hopsText(allDarkTrace)}`
+  ) && ok;
+  const missing = traceRun(dark, "kubectl logs no-such-pod", 0);
+  ok = check(hopsText(missing) === "api-server ✗" && missing.hops[0].tone === "red", `logs for a pod that doesn't exist still end at the api-server: ${hopsText(missing)}`) && ok;
+  // The node comes back: logs are a normal read again.
+  recoverNode(dark, "worker-2");
+  const back = traceRun(dark, `kubectl logs ${stranded.name}`, 0);
+  ok = check(back.cls === "read" && hopsText(back) === "api-server › kubelet@worker-2", `after the node recovers, logs are a read again: ${hopsText(back)}`) && ok;
 
   // YAML apply through the editor.
   const ckad = LEVELS.find((l) => Object.keys(l.files ?? {}).length > 0 && l.buildCluster().deployments.length === 0);
@@ -414,7 +453,7 @@ const labelOf = (t: Trace, key: string) => t.hops.find((h) => h.key === key)?.la
     const t = startApplyTrace(1, "apply -f probe.yaml", evs);
     ok = check(t.cls === "write" && keys(t) === "api › etcd", "an editor apply's trace is a write to etcd") && ok;
   }
-  if (ok) pass("trace: causal order (rollout, scale up/down, delete, drain), bad image, cordon, reads, logs, client/server errors, dead-node drain, YAML apply");
+  if (ok) pass("trace: causal order (rollout, scale up/down, delete, drain), bad image, cordon, reads, logs, client/server errors, dead-node drain, logs to a dead node, YAML apply");
 }
 
 if (failures > 0) {

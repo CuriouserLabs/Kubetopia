@@ -5,6 +5,7 @@ import { fetchCampaignBoard } from "@/lib/online/board";
 import { levelsForTrack, TRACKS } from "@/lib/levels";
 import type { TrackId } from "@/lib/levels/types";
 import type { LeaderboardEntry } from "@/lib/online/types";
+import { isGooglePhotoURL } from "@/lib/online/validate";
 import { useAuthStore } from "@/store/authStore";
 
 const MEDALS = ["👑", "🥈", "🥉"] as const;
@@ -19,7 +20,8 @@ function formatTime(ticks: number): string {
 }
 
 function Avatar({ entry }: { entry: LeaderboardEntry }) {
-  if (entry.photoURL) {
+  // Only Google profile images: any other host would see each visitor's IP.
+  if (isGooglePhotoURL(entry.photoURL)) {
     // eslint-disable-next-line @next/next/no-img-element -- tiny remote avatar
     return <img src={entry.photoURL} alt="" className="lb__avatar" referrerPolicy="no-referrer" />;
   }

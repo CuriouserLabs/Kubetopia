@@ -6,20 +6,21 @@ import { levelsForTrack, maxScore, missionNumber, trackOf } from "@/lib/levels";
 
 export default function LevelCompleteModal() {
   const level = useGameStore((s) => s.level);
-  const levelComplete = useGameStore((s) => s.levelComplete);
+  const showComplete = useGameStore((s) => s.showComplete);
+  const wonAtTick = useGameStore((s) => s.wonAtTick);
   const score = useGameStore((s) => s.score);
   const timeBonus = useGameStore((s) => s.timeBonus);
   const stars = useGameStore((s) => s.finalStars);
   const cluster = useGameStore((s) => s.cluster);
   const startLevel = useGameStore((s) => s.startLevel);
-  if (!level || !levelComplete || !cluster) return null;
+  if (!level || !showComplete || !cluster) return null;
 
   const track = levelsForTrack(trackOf(level));
   const idx = track.findIndex((l) => l.id === level.id);
   const next = track[idx + 1];
   const label = `Mission ${missionNumber(level)}`;
-  const mins = Math.floor(cluster.tick / 60);
-  const secs = cluster.tick % 60;
+  const mins = Math.floor(wonAtTick / 60);
+  const secs = wonAtTick % 60;
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true">

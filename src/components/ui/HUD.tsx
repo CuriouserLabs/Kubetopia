@@ -19,12 +19,16 @@ export default function HUD() {
   const cluster = useGameStore((s) => s.cluster);
   const score = useGameStore((s) => s.score);
   const happiness = useGameStore((s) => s.happiness);
+  const levelComplete = useGameStore((s) => s.levelComplete);
+  const wonAtTick = useGameStore((s) => s.wonAtTick);
   if (!level || !cluster) return null;
 
-  const mins = Math.floor(cluster.tick / 60);
-  const secs = cluster.tick % 60;
+  // The mission clock stops at the win, while the cluster plays out its outro.
+  const elapsed = levelComplete ? wonAtTick : cluster.tick;
+  const mins = Math.floor(elapsed / 60);
+  const secs = elapsed % 60;
   const clock = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toString().padStart(2, "0")}`;
-  const overPar = cluster.tick > level.parTicks;
+  const overPar = elapsed > level.parTicks;
 
   return (
     <div className="hud">

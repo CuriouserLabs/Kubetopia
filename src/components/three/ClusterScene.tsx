@@ -4,6 +4,7 @@ import { Canvas } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import { useGameStore } from "@/store/gameStore";
 import NodeBuilding from "./NodeBuilding";
+import { LabelProjector, NodeLabelOverlay, useLabelRegistry, type LabelRegistry } from "./NodeLabels";
 import Traffic from "./Traffic";
 import Townsfolk from "./Townsfolk";
 import {
@@ -28,7 +29,7 @@ function nodeLayout(workerCount: number): (i: number) => [number, number, number
   };
 }
 
-function TownInner() {
+function TownInner({ labels }: { labels: LabelRegistry }) {
   const cluster = useGameStore((s) => s.cluster);
   const happiness = useGameStore((s) => s.happiness);
   if (!cluster) return null;
@@ -91,9 +92,11 @@ function TownInner() {
             position={pos}
             rotationY={node.roles === "worker" ? facing(pos) : 0}
             colorIndex={i}
+            labels={labels}
           />
         );
       })}
+      <LabelProjector registry={labels} />
       <Traffic from={GATEWAY_POS} targets={targets} intensity={happiness / 100} />
       <OrbitControls
         enablePan={false}
@@ -111,15 +114,19 @@ function TownInner() {
  * (camera and labels intact) but stops rendering frames entirely.
  */
 export default function ClusterScene({ active = true }: { active?: boolean }) {
+  const labels = useLabelRegistry();
   return (
-    <Canvas
-      shadows
-      camera={{ position: [9, 8, 13], fov: 45 }}
-      dpr={[1, 1.75]}
-      frameloop={active ? "always" : "never"}
-      style={{ position: "absolute", inset: 0 }}
-    >
-      <TownInner />
-    </Canvas>
+    <>
+      <Canvas
+        shadows
+        camera={{ position: [9, 8, 13], fov: 45 }}
+        dpr={[1, 1.75]}
+        frameloop={active ? "always" : "never"}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <TownInner labels={labels} />
+      </Canvas>
+      <NodeLabelOverlay registry={labels} />
+    </>
   );
 }
