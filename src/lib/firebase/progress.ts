@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
+import { doc, runTransaction, serverTimestamp } from "firebase/firestore";
 import { getDb, getFirebaseAuth } from "./client";
 import { getLevel } from "@/lib/levels";
 import type { Progress } from "@/store/gameStore";
@@ -40,23 +40,15 @@ export function mergeProgress(a: Progress, b: Progress): Progress {
   return merged;
 }
 
-export async function loadCloudProgress(uid: string): Promise<Progress | null> {
-  const db = getDb();
-  if (!db) return null;
-  try {
-    const snap = await getDoc(doc(db, COLLECTION, uid));
-    if (!snap.exists()) return null;
-    const d = snap.data();
-    return {
-      unlocked: typeof d.unlocked === "number" ? d.unlocked : 1,
-      bestScores: d.bestScores ?? {},
-      stars: d.stars ?? {},
-      bestTimes: d.bestTimes ?? {},
-      cleanClears: d.cleanClears ?? {},
-    };
-  } catch {
-    return null; // offline / rules not deployed yet — play continues locally
-  }
+/** A stored cloud save as progress, with defaults for fields it lacks. */
+function parseCloudSave(d: Record<string, unknown>): Progress {
+  return {
+    unlocked: typeof d.unlocked === "number" ? d.unlocked : 1,
+    bestScores: (d.bestScores ?? {}) as Progress["bestScores"],
+    stars: (d.stars ?? {}) as Progress["stars"],
+    bestTimes: (d.bestTimes ?? {}) as Progress["bestTimes"],
+    cleanClears: (d.cleanClears ?? {}) as Progress["cleanClears"],
+  };
 }
 
 /** Only the entries keyed by a mission that exists. */
@@ -79,17 +71,51 @@ export function cloudSaveFields(progress: Progress): Partial<Progress> {
   return fields;
 }
 
-/** Fire-and-forget save; only writes when someone is signed in. */
-export function saveCloudProgress(progress: Progress): void {
+/** The player's cloud document, as one transaction sees it. */
+export interface CloudSaveDoc {
+  /** The stored fields, or undefined when there is no save yet. Rejects when it can't be read. */
+  read: () => Promise<Record<string, unknown> | undefined>;
+  write: (fields: Partial<Progress>) => void;
+}
+
+/**
+ * Fold local progress into the cloud save and return the result. A failed read
+ * rejects before anything is written: "couldn't load the save" must never be
+ * taken for "there is no save", or an empty browser would erase a real one.
+ */
+export async function mergeIntoCloudSave(local: Progress, save: CloudSaveDoc): Promise<Progress> {
+  const stored = await save.read();
+  const merged = stored ? mergeProgress(local, parseCloudSave(stored)) : local;
+  save.write(cloudSaveFields(merged));
+  return merged;
+}
+
+/**
+ * Two-way sync for the signed-in player: keeps the best of `local` and the
+ * cloud save, and resolves to it. Resolves to null, with the cloud save
+ * untouched, when signed out or when it can't be read or written (offline, or
+ * rules missing). Local progress is kept either way, and the next sync catches up.
+ */
+export async function syncCloudProgress(local: Progress): Promise<Progress | null> {
   const auth = getFirebaseAuth();
   const db = getDb();
   const uid = auth?.currentUser?.uid;
-  if (!db || !uid) return;
-  setDoc(
-    doc(db, COLLECTION, uid),
-    { ...cloudSaveFields(progress), updatedAt: serverTimestamp() },
-    { merge: true }
-  ).catch(() => {
-    /* offline or rules missing — local progress still saved */
-  });
+  if (!db || !uid) return null;
+  const ref = doc(db, COLLECTION, uid);
+  try {
+    // A transaction always reads from the server, and commits only if the save
+    // hasn't changed since (another tab or device).
+    const merged = await runTransaction(db, (tx) =>
+      mergeIntoCloudSave(local, {
+        read: async () => (await tx.get(ref)).data(),
+        write: (fields) => {
+          tx.set(ref, { ...fields, updatedAt: serverTimestamp() }, { merge: true });
+        },
+      })
+    );
+    // Signed out or switched account meanwhile: this isn't the current player's.
+    return auth.currentUser?.uid === uid ? merged : null;
+  } catch {
+    return null;
+  }
 }
