@@ -4,7 +4,7 @@ import AuthButton from "@/components/ui/AuthButton";
 import Leaderboard from "@/components/Leaderboard";
 
 export const metadata: Metadata = {
-  title: "Campaign Leaderboards — Kubetopia",
+  title: "Campaign Leaderboards",
   description:
     "See who's stabilized Kubetopia best. Public leaderboards for the CKA City Campaign and CKAD Hospital Campaign — ranked by stars, hint-free clears, score and fastest in-sim time.",
   alternates: { canonical: "/leaderboard" },

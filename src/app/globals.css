@@ -264,7 +264,7 @@ code {
 .guild-sign__text { font-size: 0.92rem; line-height: 1.55; color: #d9cba6; margin-top: 0.15rem; }
 .guild-sign a { color: #fbbf24; text-decoration: underline; }
 
-/* engine write-up — a console card that opens the blog post */
+/* engine: console cards that open the blog post and the npm package */
 .gate__engine { position: relative; z-index: 2; max-width: 780px; margin: 0 auto; padding: 0 1.5rem 2.4rem; }
 .gate__engine-note { text-align: center; color: #64748b; font-size: 0.85rem; margin: -0.9rem 0 1.4rem; }
 .engine-card {
@@ -277,6 +277,7 @@ code {
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
   transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
+.engine-card + .engine-card { margin-top: 1.2rem; }
 .engine-card:hover, .engine-card:focus-visible {
   transform: translateY(-3px);
   border-color: #38bdf8;
@@ -319,6 +320,8 @@ code {
 .engine-card__cta { color: #f1f5f9; font-weight: 700; }
 .engine-card:hover .engine-card__cta, .engine-card:focus-visible .engine-card__cta { text-decoration: underline; }
 .engine-card__host { margin-left: auto; color: #64748b; font-size: 0.72rem; }
+.gate__engine-source { text-align: center; color: #94a3b8; font-size: 0.85rem; margin-top: 1.2rem; }
+.gate__engine-source a { color: #7dd3fc; text-decoration: underline; }
 @media (max-width: 620px) {
   .engine-card__field { flex-direction: column; gap: 0; }
   .engine-card__host { margin-left: 0; }

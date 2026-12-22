@@ -18,7 +18,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const info = getTrack(track);
   if (!info) return {};
   return {
-    title: `${info.title} — ${info.cert} Kubernetes missions`,
+    title: `${info.title}: ${info.cert} Kubernetes missions`,
     description: `${info.tagline} Story-driven ${info.cert} practice missions in the Kubetopia simulator: ${info.skills.join(", ")}.`,
     alternates: { canonical: `/campaign/${info.slug}` },
   };

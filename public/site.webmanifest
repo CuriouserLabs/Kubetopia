@@ -1,5 +1,5 @@
 {
-  "name": "Kubetopia — the animated Kubernetes simulator game",
+  "name": "Kubetopia: the animated Kubernetes simulator game",
   "short_name": "Kubetopia",
   "description": "Practice real Kubernetes administration in a cartoon 3D town: debug pods, drain failing nodes, roll back bad deploys and fix YAML across story-driven missions.",
   "start_url": "/",
