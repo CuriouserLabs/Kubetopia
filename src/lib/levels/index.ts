@@ -58,7 +58,7 @@ export const TRACKS: TrackInfo[] = [
     role: "Path of the Cluster Admin",
     cert: "CKA-style",
     icon: "🏙️",
-    tagline: "A floating island town runs on a cluster — and everything that can fail, will.",
+    tagline: "A floating island town runs on a cluster, and everything that can fail, will.",
     description:
       "Kubetopia's cobblestone streets run on Kubernetes: every building is a node, every glowing crate a pod. As the town's new SRE you'll debug crash-looping bakeries, drain dying nodes in a blackout, roll back cursed deploys and ration capacity through the storm of the century.",
     cast: "Starring Mayor Beatrix, Old Sal the retired SRE, and Kublet your pager-bot.",
@@ -71,7 +71,7 @@ export const TRACKS: TrackInfo[] = [
     role: "Path of the App Developer",
     cert: "CKAD-style",
     icon: "🏥",
-    tagline: "Kubetopia General goes digital — build and ship every app that keeps it beating.",
+    tagline: "Kubetopia General goes digital. Build and ship every app that keeps it beating.",
     description:
       "The town hospital is moving onto the cluster, and you're the developer on call. Apply blueprints for the admissions desk, wire ConfigMaps and Secrets into the pharmacy, cure Running-but-never-Ready monitors, survive your own rollout gone wrong — and hold the line when the outbreak hits.",
     cast: "Starring Dr. Iris, Devin the intern, and one extremely important gift shop.",

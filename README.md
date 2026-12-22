@@ -1,268 +1,291 @@
-# ☸️ Kubetopia — an animated Kubernetes simulator game
+# ☸️ Kubetopia: an animated Kubernetes simulator game
 
-Kubetopia is a browser game for practicing **Kubernetes** the way Cisco Packet Tracer lets you
-practice networking. You play the on-call engineer for **Kubetopia**, a cartoon 3D island town
-where every building is a node and every glowing crate is a pod. Real `kubectl` commands drive a
-**simulated cluster** — when workloads fail, the townsfolk get unhappy (the happiness meter tracks
-how much of the town is really being served), and it's on you to fix things fast: stars are awarded
-on the mission clock. There is no "game over" — a slow fix just earns fewer stars.
+Kubetopia is a browser game for practising **Kubernetes** the way Cisco Packet Tracer lets you
+practise networking. You are the on-call engineer for a cartoon island town that runs on a cluster.
+You type `kubectl` commands, a **simulated cluster** responds, and you fix whatever breaks: crash
+loops, dead nodes, bad releases, mistyped selectors.
 
-Play it at **[play.kubequest.org](https://play.kubequest.org)**. It's a companion to
-**[KubeQuest](https://kubequest.org)** (CKA/CKAD study plans) and shares one Google sign-in —
-but the game is fully playable signed-out, with progress saved to `localStorage`.
+**Play it at [play.kubequest.org](https://play.kubequest.org).** It is free and there is nothing to
+install. The first mission of each campaign needs no account. The other missions need a Google
+sign-in, which is shared with [KubeQuest](https://kubequest.org), the companion site for CKA and
+CKAD study plans.
 
-- 🎮 **Two campaigns, 12 story-driven missions** — a cluster-admin track and an app-developer
-  track, each with its own cast, town and failure modes.
-- ⌨️ **A real `kubectl` console** — `get` / `describe` / `logs` / `scale` / `set image` /
-  `rollout` / `cordon` / `drain` / `patch` / `apply -f` / `edit`, with aliases (`po`, `deploy`,
-  `svc`, `k`), command history and built-in `help` and `hint`.
-- 🧩 **A live YAML editor** — `kubectl apply -f` and `kubectl edit` open real manifests that are
-  parsed and validated like the API server does (integer `replicas`, selector/label invariants).
-- 🏗️ **A 3D town that reacts** — pods appear as crates on node-buildings, traffic flies from the
-  gateway to healthy pods, and buildings catch fire when a node goes `NotReady`.
-- 📐 **…or the Blueprint** — the same cluster as a live architecture diagram: control plane,
-  nodes, pods, Services and their wiring. Every command you type is drawn travelling through the
-  api-server, and hovering any object shows what `kubectl describe` would say.
-- 🎯 **Objectives are predicates, not scripts** — a mission advances only when the cluster
-  genuinely reaches a healthy state, so "fix it" can't be faked by typing a magic command.
-- ⭐ **Scoring & progression** — points per objective plus a speed bonus (1–3 stars); missions
-  unlock as you win, and signed-in players sync progress across devices via Firestore.
+- **Two campaigns, 12 missions.** One follows a cluster administrator, the other an app developer.
+- **A `kubectl` console.** `get`, `describe`, `logs`, `scale`, `set image`, `rollout`, `cordon`,
+  `drain`, `patch`, `delete pod`, `apply -f` and `edit`, with resource aliases (`po`, `deploy`,
+  `svc`), `k` for `kubectl`, Tab completion and command history.
+- **A YAML editor.** `kubectl apply -f` and `kubectl edit` open manifests that are validated the way
+  the API server does it, such as integer `replicas` and matching selectors and labels.
+- **Two views of one cluster.** The Blueprint is a live architecture diagram. The village is a 3D
+  town where nodes are buildings and pods are crates.
+- **Objectives that check the cluster.** A repair counts when the cluster is really healthy, not when
+  you type a particular command.
+- **Stars and leaderboards.** Each campaign has a [public leaderboard](https://play.kubequest.org/leaderboard).
+
+The simulator is also available on its own, as the npm package
+[`@curiouserlabs/kube-engine`](https://www.npmjs.com/package/@curiouserlabs/kube-engine).
+See [The simulation engine](#the-simulation-engine).
 
 ## The campaigns
 
-### 🏙️ The City Campaign — *Path of the Cluster Admin* (CKA-style)
+Each mission opens with a short story, reveals its objectives one at a time, and brings scripted
+incidents along the way: a node dies, marketing ships a bad deploy, a storm arrives.
 
-| # | Mission | What you practice |
+### 🏙️ The City Campaign: Path of the Cluster Admin (CKA-style)
+
+| # | Mission | What you practise |
 |---|---------|-------------------|
-| 1 | **First Shift at Kubetopia** | `get`/`describe`/`logs`, fixing a `CrashLoopBackOff` (bad image), scaling a Deployment |
-| 2 | **The Grand Festival Fiasco** | Services & label selectors (a selector typo = outage), fixing `ImagePullBackOff`, surge scaling |
-| 3 | **Blackout at Midnight** | Node `NotReady` failures, pod eviction, the `cordon`→`drain`→`uncordon` cycle, reading events |
-| 4 | **The Cursed Deploy** | `rollout undo` rollbacks, resource-request capacity math, unschedulable `Pending` pods |
-| 5 | **Storm Over Kubetopia** | Cascading node failures, triage under scarce capacity, prioritizing critical workloads |
-| 6 | **The Grand Library** | Writing & fixing **YAML manifests**, `kubectl apply -f`, selector/label invariants |
-| 7 | **The Cloud Queen's Inspection** | **ConfigMaps** (crash on a missing key), **readiness probes** (Running ≠ Ready), `kubectl edit` |
+| 1 | **First Shift at Kubetopia** | `get`, `describe` and `logs`, fixing a `CrashLoopBackOff`, scaling a Deployment |
+| 2 | **The Grand Festival Fiasco** | Services and label selectors, fixing an `ImagePullBackOff`, capacity for traffic surges |
+| 3 | **Blackout at Midnight** | Node failures and pod eviction, `cordon`, `drain` and `uncordon`, reading events |
+| 4 | **The Cursed Deploy** | Rollbacks with `rollout undo`, resource requests and capacity, unschedulable `Pending` pods |
+| 5 | **Storm Over Kubetopia** | Cascading node failures, triage under scarce capacity, prioritising critical workloads |
+| 6 | **The Grand Library** | Writing and fixing YAML manifests, `kubectl apply -f`, selectors and labels |
+| 7 | **The Cloud Queen's Inspection** | ConfigMaps, readiness probes, `kubectl edit` on live resources |
 
-### 🏥 The Hospital Campaign — *Path of the App Developer* (CKAD-style)
+### 🏥 The Hospital Campaign: Path of the App Developer (CKAD-style)
 
-| # | Mission | What you practice |
+| # | Mission | What you practise |
 |---|---------|-------------------|
-| 1 | **Code Blue at Admissions** | Building an app from YAML, `kubectl apply -f`, Deployments & Services |
-| 2 | **The Pharmacy Formulary** | ConfigMaps & env vars, **Secrets** & `secretKeyRef`, debugging `CrashLoopBackOff` |
-| 3 | **The Heartbeat Monitors** | Readiness probes, Running vs Ready, diagnosing with logs / events / `describe` |
-| 4 | **The Records Rollout** | Shipping a release, `rollout undo` under pressure, landing a hotfix, `rollout status` |
-| 5 | **Outbreak Protocol** | Multi-fault incident response: Secrets, a broken Service selector, capacity triage |
+| 1 | **Code Blue at Admissions** | Building an app from YAML, `kubectl apply -f`, Deployments and Services |
+| 2 | **The Pharmacy Formulary** | ConfigMaps, Secrets and `secretKeyRef`, `CrashLoopBackOff` vs `CreateContainerConfigError` |
+| 3 | **The Heartbeat Monitors** | Readiness probes, Running vs Ready, diagnosing with logs, events and `describe` |
+| 4 | **The Records Rollout** | Shipping a release, rolling it back under pressure, landing a hotfix, `rollout status` |
+| 5 | **Outbreak Protocol** | An incident with several faults: Secrets, a broken Service selector, capacity triage |
 
-Each mission opens with a short story told by portrait characters (Mayor Beatrix, Old Sal the
-retired SRE, Dr. Iris, the Cloud Queen…), reveals objectives one at a time, and fires scripted
-incidents mid-run — a node dies, marketing ships a bad deploy, the storm arrives.
+### Scoring and progress
+
+- **Stars come from the mission clock.** Finish within the mission's par time for 3 stars, within
+  1.6 times par for 2, or later for 1. You cannot lose a mission. The clock stops during story
+  pop-ups and while the YAML editor is open.
+- **Points** come from objectives, plus 2 for every second under par.
+- **Missions unlock in order** within a campaign. The two campaigns are independent.
+- **The happiness meter** shows how much of the town's traffic is being served. It sets the mood of
+  the village and does not affect your stars.
+- **Progress** is saved in the browser. When you sign in, it is merged with your cloud save, keeping
+  the best of both.
+- **Leaderboards** rank signed-in players by stars, then missions cleared without hints, then score,
+  then time.
 
 ## Two ways to see the cluster
 
-The toggle in the HUD (or `view blueprint` / `view village` in the console) switches between two
-views of the **same** simulated cluster. Switching never touches the simulation, the mission clock
-keeps running, and your choice is remembered.
+Switch views with the toggle at the top of the screen, or type `view blueprint` or `view village` in
+the console. Switching does not touch the simulation, and your choice is remembered.
 
-- **The village** is the cartoon 3D town: buildings are nodes, crates are pods, fire means trouble.
-- **The Blueprint** is Elowen's architecture diagram, for players who prefer the technical picture:
-  - the **control plane** (etcd, api-server, controller-manager, scheduler) with its scheduling
-    queue, the **registry**, your **kubectl** console, **Deployments**, **ConfigMaps & Secrets**;
-  - **Services** wired to the pods they select (teal = serving, red = wrong `targetPort`,
-    `∅` = the selector matches nothing) and **worker nodes** with CPU/memory requests and their pods,
-    each a hexagon coloured by phase;
-  - **your commands animate**: a read travels to etcd and back, a write lands in etcd and then the
-    cluster visibly reacts (controller pulses, the scheduler binding pods through the api-server,
-    rollouts sweeping across pods), and a
-    request the api-server refuses bounces back red. The kubectl card traces each hop and lights
-    one only when the cluster's own events prove it happened;
-  - **hover, tap or Tab** to any pod, node, Service, Deployment or ConfigMap/Secret for a live card
-    with what `kubectl describe` would show (hovering a Deployment or Service also spotlights its
-    pods). A collapsible **legend** explains the colours and wires.
+**The Blueprint** is where new players start. It draws:
 
-Both views follow one rule: they show only what `kubectl` would show you. The Blueprint never
-reveals a hidden failure before the console could, so it's a different lens on each puzzle, not a
-spoiler.
+- the control plane (etcd, api-server, controller-manager and scheduler), the image registry,
+  Deployments, ConfigMaps and Secrets;
+- worker nodes with their CPU and memory requests, and their pods coloured by phase;
+- Services wired to the pods they select, including wrong target ports and selectors that match
+  nothing.
 
-## Tech stack
+Your commands are animated. A read travels through the api-server to etcd and back, a write lands in
+etcd and the cluster reacts, and a refused request comes back red. Hover, tap or Tab to an object to
+see what `kubectl describe` would say about it.
 
-| Layer | Choice |
+**The village** is the cartoon 3D town. Requests fly from the gateway to buildings with ready pods,
+a building catches fire when its node goes `NotReady`, and the townsfolk hang their heads during an
+outage.
+
+The Blueprint only shows what `kubectl` could show you, so it never gives a puzzle away.
+
+## The simulation engine
+
+[![npm version](https://img.shields.io/npm/v/%40curiouserlabs%2Fkube-engine)](https://www.npmjs.com/package/@curiouserlabs/kube-engine)
+
+There is no Kubernetes behind the game. The cluster is simulated in the browser by
+**`@curiouserlabs/kube-engine`**, which began as part of this repository and is now a separate
+open-source package, developed in
+[CuriouserLabs/kube-engine](https://github.com/CuriouserLabs/kube-engine).
+
+| | |
 |---|---|
-| Framework | Next.js (App Router) + TypeScript |
-| 3D | Three.js via react-three-fiber / drei |
-| Diagram | Hand-built SVG + CSS animations (no charting library) |
-| State | Zustand |
-| Auth | Firebase Authentication (Google sign-in, optional) |
-| Database | Cloud Firestore (progress sync for signed-in players) |
-| Hosting | Firebase App Hosting |
+| **What it does** | Runs the control loop, answers `kubectl` commands, and applies and validates YAML manifests |
+| **Built with** | Plain TypeScript, with no framework, DOM or network access. Its only dependency is `yaml` |
+| **Runs in** | Modern browsers (through a bundler) and Node.js 22 or later, as an ES module |
+| **Releases** | Published from GitHub Actions with npm provenance, which links a version to its commit |
+| **Stability** | Below 1.0, so the API can still change between minor versions |
+| **Licence** | MIT |
 
-The entire cluster simulation runs **client-side** — there is no backend to the game itself.
-The landing, campaign and mission pages are statically generated; the WebGL scene and the Blueprint
-are each loaded as a `dynamic(..., { ssr: false })` island so the game never blocks rendering, and
-three.js is only downloaded once the village is actually shown.
+To use it in your own project:
+
+```bash
+npm install @curiouserlabs/kube-engine
+```
+
+Its [README](https://github.com/CuriouserLabs/kube-engine#readme) has code examples. For the design
+behind it, read
+[Simulating Kubernetes From Scratch](https://geethsandaru.com/blogs/kubetopia-kubernetes-simulation-engine).
+
+Kubetopia pins an exact engine version in [package.json](package.json). The engine knows nothing
+about missions, scores or the town: those live in this repository.
+
+### How it works
+
+The game calls the engine's `tick()` once a second. Each tick moves the cluster one step closer to
+the desired state, much like the real controllers:
+
+1. **Reconcile Deployments.** Create or remove pods to match the desired replicas.
+2. **Schedule.** Bind each `Pending` pod to a `Ready`, uncordoned worker with enough unrequested CPU
+   and memory. Critical workloads go first, and the least loaded node by CPU wins. If nothing fits,
+   the pod stays `Pending`.
+3. **Advance pods.** Containers are created, start, pass their readiness probes, or fail. A crashing
+   container restarts in place after a back-off that grows with each restart. Pods on a dead node
+   become `Unknown` and are evicted after a grace period, which is why `drain` matters.
+4. **Remove** pods that have finished terminating.
+
+Failures are data. An image can be missing from the simulated registry (`ImagePullBackOff`) or marked
+as crashing (`CrashLoopBackOff`), a Deployment can refer to a ConfigMap or Secret key that does not
+exist, a readiness probe can use the wrong port, a Service selector can have a typo, and a scripted
+event can take a node down.
+
+### Where it differs from a real cluster
+
+These shortcuts are deliberate. The engine's
+[README](https://github.com/CuriouserLabs/kube-engine#where-the-simulator-differs-from-a-real-cluster-on-purpose)
+explains each one.
+
+- **Every rollout uses `Recreate`.** Old pods stop before new ones start, so a bad release is a full
+  outage. Real Deployments default to `RollingUpdate`.
+- **One container per pod, one label (`app`) and one namespace (`default`).** ReplicaSets are not
+  shown.
+- **Requests only.** There are no limits and no live usage, so `kubectl top` reports that
+  metrics-server is not installed.
+- **The listening port belongs to the image.** As in real Kubernetes, `containerPort` is only
+  documentation. Readiness probes and a Service's `targetPort` must match the port the app really uses.
+- **`kubectl edit secret` shows plain text** (`stringData`) so it is easier to read.
+  `kubectl get secret <name> -o yaml` shows the usual base64.
 
 ## Getting started
 
-Requires Node.js 24.12 or later on the 24.x line (`engines.node` in `package.json`; the Firebase SDK
-needs it).
+You need Node.js 24.12 or a later 24.x version.
 
 ```bash
 npm install
 npm run dev      # http://localhost:3000
 ```
 
-The game runs fully without any configuration — Firebase is optional and only powers cross-device
-progress sync. `NEXT_PUBLIC_SITE_URL` controls canonical URLs, sitemap and robots (defaults to
-`https://play.kubequest.org`). To point a fork at your own Firebase project, set the
-`NEXT_PUBLIC_FIREBASE_*` env vars (see [src/lib/firebase/client.ts](src/lib/firebase/client.ts));
-game saves live in a `kubetopia/{uid}` collection.
+No configuration is needed to run the game, but two things are worth knowing:
 
-## Scripts
+- **Signing in uses the live project by default.** The built-in Firebase settings are the ones
+  play.kubequest.org uses. If you sign in locally, clearing a mission updates your real save and
+  leaderboard entry.
+- **Forks should use their own Firebase project.** Set the `NEXT_PUBLIC_FIREBASE_*` variables listed
+  in [src/lib/firebase/client.ts](src/lib/firebase/client.ts), enable Google sign-in, and add rules
+  based on [docs/firestore-rules.md](docs/firestore-rules.md).
+
+`NEXT_PUBLIC_SITE_URL` sets the canonical URLs, sitemap and robots file. It defaults to
+`https://play.kubequest.org`.
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Next dev server |
-| `npm run build` | Production build (all mission pages statically generated) |
+| `npm run dev` | Start the development server |
+| `npm run build` | Build for production |
 | `npm run start` | Serve the production build |
-| `npm run lint` | ESLint |
-| `npm test` | Mission completability suite (plays every mission headlessly, at both prompt and worst-case timing), then the Blueprint suites: layout invariants at every width, what the diagram may show, and command/event animation planning against the real simulator |
-| `npx tsx scripts/generate-brand-assets.tsx` | Regenerate the icons and social share card in `public/` |
+| `npm run lint` | Run ESLint |
+| `npm test` | Run every test suite in `tests/` |
+| `npx tsx scripts/generate-brand-assets.tsx` | Regenerate the icons and social image in `public/` |
 
-## How the simulation works
+The tests play every mission from start to finish without a browser. They also check the Blueprint's
+layout, animations and hover cards against the real engine, and cover the view switch, the mission
+ending, the leaderboard and cloud saves.
 
-The simulator is a separate, open-source package,
-[`@curiouserlabs/kube-engine`](https://www.npmjs.com/package/@curiouserlabs/kube-engine), developed
-in [CuriouserLabs/kube-engine](https://github.com/CuriouserLabs/kube-engine): plain TypeScript with
-no React, DOM or network, which the game installs from npm like any other dependency. It runs a
-tiny **reconciliation loop**, one `tick()` ≈ one second, mirroring the real kube controllers:
+## Tech stack
 
-1. **Deployment reconciliation** — create/delete pods to match desired replicas.
-2. **Scheduler** — bind `Pending` pods to a `Ready`, uncordoned node with free CPU/memory
-   (requests are real; over-commit ⇒ pods stay `Pending`, exactly like the real thing).
-3. **Pod lifecycle** — `Pending`→`ContainerCreating`→`Running`/`ImagePullBackOff`, crash loops
-   (`Running`→`CrashLoopBackOff`→`Running`: the kubelet restarts the container in place) with
-   exponential-ish backoff, and pods on a dead node going `Unknown` before being evicted after a
-   long grace period (which is why `drain` matters).
-4. **Reaping** — terminated pods are removed.
+| Layer | Choice |
+|---|---|
+| Framework | Next.js 16 (App Router), React 19, TypeScript |
+| Simulation | [`@curiouserlabs/kube-engine`](https://www.npmjs.com/package/@curiouserlabs/kube-engine) |
+| 3D village | Three.js with react-three-fiber and drei |
+| Blueprint | Hand-built SVG and CSS animations |
+| State | Zustand |
+| Sign-in | Firebase Authentication (Google) |
+| Cloud saves and leaderboards | Cloud Firestore |
+| Hosting | Firebase App Hosting |
 
-Failure modes are **data**: an image in the simulated registry can be missing
-(`ImagePullBackOff`) or `crashes: true` (`CrashLoopBackOff`); a Deployment can reference a
-ConfigMap/Secret key that doesn't exist; a readiness probe can point at the wrong port; a Service
-selector can be mistyped; a node can be failed by a scripted event.
+The simulation runs entirely in the browser, and the game has no server of its own. The landing,
+campaign and mission pages are statically generated. Three.js is only downloaded when a player opens
+the village.
 
-### Where the simulator differs from a real cluster (on purpose)
-
-Kubetopia is honest about its shortcuts — each one is visible in the console rather than hidden.
-The engine's [README](https://github.com/CuriouserLabs/kube-engine#readme) keeps the full list; in
-short:
-
-- **One rollout strategy: `Recreate`.** Changing a pod template stops every old pod, then starts new
-  ones, so a bad release is a full outage. Real Deployments default to `RollingUpdate`, which keeps
-  old pods serving. The YAML view and `kubectl describe deployment` both say `Recreate`.
-- **One container per pod, one label (`app`), one namespace (`default`).** No ReplicaSets are shown;
-  pods are owned directly by their Deployment.
-- **Requests only.** Scheduling uses CPU/memory *requests*, exactly like the real scheduler; there are
-  no limits and no live usage, so `kubectl top` reports that metrics-server is not installed.
-- **`containerPort` is documentation**, as in real Kubernetes. The port an app listens on belongs to
-  its image (`ImageInfo.listenPort`); readiness probes and a Service's `targetPort` must match *that*.
-- **Missing ConfigMap/Secret references behave like the real kubelet:** a plain reference blocks the
-  container (`CreateContainerConfigError`, no logs, 0 restarts); `optional: true` lets the container
-  start, and an app that needs the value then crash-loops and says so in its logs.
-- **`kubectl edit secret` shows `stringData`** (plain text) for readability; `kubectl get secret
-  <name> -o yaml` shows the authentic base64 `data`.
+Scores are reported by the browser. The Firestore rules check who writes an entry and that its values
+are in range, but they cannot prove that a run was really played.
 
 ## Project structure
 
-The design keeps the **simulation** (the `@curiouserlabs/kube-engine` package from npm), the **content** (mission
-definitions), the **state glue** (a Zustand store) and the **presentation** (React + Three.js) in
-separate layers, so you can add missions or commands without touching the renderer.
+The simulation (the npm package), the missions, the game state and the interface are separate layers,
+so you can add a mission without touching the renderer.
 
 ```
 src/
-├── app/                          # App Router: routing and metadata
-│   ├── page.tsx                  #   landing page (track portals)
-│   ├── campaign/[track]/page.tsx #   mission select for a campaign
-│   ├── play/[slug]/page.tsx      #   a mission (SSG via generateStaticParams)
-│   ├── sitemap.ts robots.ts
-│   └── globals.css               #   all styling (cartoon UI + terminal + 3D labels)
-│
+├── app/                    # Routes: landing page, campaign/[track], play/[slug], leaderboard
 ├── lib/
-│   ├── diagram/                  # THE BLUEPRINT'S BRAIN — pure, unit-tested
-│   │   ├── model.ts              #   cluster → plain view model (only what kubectl would show)
-│   │   ├── layout.ts             #   view model + width → where every panel, pod and wire goes
-│   │   ├── activity.ts           #   commands & events → animations and the kubectl trace
-│   │   ├── inspect.ts            #   hover cards, field for field with kubectl describe
-│   │   └── palette.ts geometry.ts #   shared phase colours (village too), SVG path helpers
-│   ├── levels/                   # THE CONTENT — each mission is data + objective predicates
-│   │   ├── types.ts helpers.ts index.ts   # index.ts also defines the campaign tracks
-│   │   ├── level1..7.ts           #   city campaign (CKA-style)
-│   │   └── ckad1..5.ts            #   hospital campaign (CKAD-style)
-│   └── firebase/                 # optional auth + progress sync
-│
+│   ├── levels/             # Missions as data, with objective checks
+│   │   ├── level1..7.ts    #   city campaign
+│   │   ├── ckad1..5.ts     #   hospital campaign
+│   │   └── index.ts        #   mission list, campaigns, unlocking, sign-in rule
+│   ├── diagram/            # Blueprint logic without React: model, layout, animations, hover cards
+│   ├── online/             # Run history and leaderboards
+│   ├── firebase/           # Firebase setup and cloud saves
+│   └── three/              # Helpers for the 3D scene
 ├── store/
-│   ├── gameStore.ts              # owns the cluster, runs the tick loop, evaluates objectives
-│   ├── viewStore.ts              # village ⇄ Blueprint choice and legend state (remembered)
-│   └── authStore.ts
-│
+│   ├── gameStore.ts        # Holds the cluster, runs each tick, checks objectives, console commands
+│   ├── viewStore.ts        # Blueprint or village
+│   └── authStore.ts        # Sign-in state
 └── components/
-    ├── three/                    # react-three-fiber scene
-    │   ├── ClusterScene.tsx      #   canvas, lighting/mood driven by happiness
-    │   ├── NodeBuilding.tsx      #   a node as a building; pods as crates; fire when down
-    │   ├── Traffic.tsx           #   request-packets flying gateway→healthy pods
-    │   └── Scenery.tsx Townsfolk.tsx
-    ├── diagram/                  # the Blueprint: one SVG scene of memoised chips
-    │   ├── BlueprintScene.tsx    #   composes it; sizes it to the scene below the HUD
-    │   ├── ControlPlane NodeCard PodChip ServiceLane Panels Wires
-    │   ├── Effects.tsx useBlueprintActivity.ts   # command/event animations
-    │   └── Inspector.tsx Legend.tsx              # hover/focus cards, legend
-    ├── ui/                       # HUD (with the view toggle), ObjectivesPanel, Terminal, YamlEditor, modals, toasts
-    ├── game/GameView.tsx         # composes scene + sidebar, owns the 1s tick interval
-    └── MissionGrid.tsx           # mission grid with unlock state and stars
+    ├── game/GameView.tsx   # The mission screen, its sign-in gate and the one-second timer
+    ├── diagram/            # The Blueprint
+    ├── three/              # The village
+    └── ui/                 # HUD, console, YAML editor, objectives, dialogs
+tests/                      # Test suites, run by npm test
+docs/firestore-rules.md     # Reference copy of the Firestore rules
 ```
 
 ## Contributing
 
-**Adding a mission.** Create `src/lib/levels/<name>.ts` exporting a `LevelDef` (`buildCluster`,
-`objectives`, scripted `events`, story text, `parTicks`, and a `track`) and add it to `LEVELS` in
-[src/lib/levels/index.ts](src/lib/levels/index.ts). Routing, metadata, the sitemap and the mission
-grid pick it up automatically.
+Open pull requests against `development`. CI runs the tests, a type check, ESLint and a production
+build. Merges into `main` are deployed to play.kubequest.org.
 
-Objective `check` functions are predicates over cluster state **and** command history. Two things
-to keep in mind, both learned the hard way:
+### Adding a mission
 
-- Make checks **durable**. If a scripted event later heals the thing you're checking for (a node
-  recovering, say), a check that requires the broken state *right now* becomes impossible to
-  satisfy and the player is stuck forever.
-- Match commands with `ranCommand`, which normalises the `k` alias to `kubectl` — write your regex
-  against `kubectl ...`. Only commands kubectl *accepted* count; a typo or a NotFound never ticks
-  an objective.
-- Don't make fast players wait. A scripted event that the next objective depends on should name the
-  objective it follows (`afterObjective`, optional `afterDelay`): it then fires a few ticks after the
-  player gets there, with `atTick` as the latest possible time. Give such an event an `id` and test
-  `ctx.firedEvents.includes(id)` instead of comparing `ctx.tick` with a constant.
-- Never describe something that has not happened yet. Objective text is shown the moment the
-  previous objective completes, which may be before the event it talks about.
-- Check capacity puzzles with the test suite: assert that the "wrong" plan really leaves pods
-  `Pending`, not just that the intended plan works.
+1. Create `src/lib/levels/<name>.ts` exporting a `LevelDef`, and add it to `LEVELS` in
+   [src/lib/levels/index.ts](src/lib/levels/index.ts). The routes, metadata, sitemap and mission grid
+   pick it up from there.
+2. Add it to [tests/missions.test.ts](tests/missions.test.ts) in both timing profiles: a prompt
+   player, and a slow player for whom every scripted event fires first.
+3. Update the limits in the Firestore rules, as described in
+   [docs/firestore-rules.md](docs/firestore-rules.md). The same applies when you change a mission's
+   points or par time. `npm test` fails if the reference copy is out of step, and live rules that
+   fall behind refuse players' saves without an error.
 
-Then add the mission to the completability suite ([tests/missions.test.ts](tests/missions.test.ts))
-in **both** timing profiles and run `npm test` — the slow-player profile is what catches
-objectives that a later scripted event can render impossible.
+Objective checks read the cluster state and the command history. Some rules learned the hard way:
 
-**Changing the simulator or adding a `kubectl` command.** The engine lives in
-[CuriouserLabs/kube-engine](https://github.com/CuriouserLabs/kube-engine); its `AGENTS.md` has the
-rules. Change and test it there, release it (its `RELEASING.md`), then bump the exact version in
-this repository's `package.json` in a PR together with any game changes that need it. The
-terminal and objective checks need no changes. Game-only console commands (`ls`, `hint`,
-`view`) live in `src/store/gameStore.ts`, never in the engine.
+- **Make checks durable.** If a later event can undo what a check looks for, such as a node
+  recovering, the player can get stuck.
+- **Match commands with `ranCommand`**, and write the pattern against `kubectl ...`. It handles the
+  `k` alias and ignores commands that `kubectl` rejected.
+- **Do not make fast players wait.** Give an event `afterObjective` so that it fires soon after that
+  objective is done, with `atTick` as the latest time. To test whether it has happened, give it an
+  `id` and check `ctx.firedEvents`.
+- **Do not describe what has not happened yet.** An objective's text appears as soon as the previous
+  one is complete, which may be before the event it mentions.
+- **Test capacity puzzles both ways.** Check that the wrong plan really leaves pods `Pending`.
 
-To try an unreleased engine in the game, run `npm pack` in your `kube-engine` checkout, then
-`npm install <path to the .tgz>` here, and do not commit that change (`npm link` creates a
-symlink outside the project, which Turbopack does not follow).
+### Changing the simulator or adding a `kubectl` command
 
----
+1. Make and test the change in [CuriouserLabs/kube-engine](https://github.com/CuriouserLabs/kube-engine),
+   following its `AGENTS.md`.
+2. Release it, following its `RELEASING.md`.
+3. Update the exact version in this repository's `package.json`, in a pull request with any game
+   changes that need it. A new command also needs an entry in
+   [src/lib/diagram/activity.ts](src/lib/diagram/activity.ts) if the Blueprint should animate it.
 
-Kubetopia is a **learning simulator**: the cluster is simulated, but the incidents are real
-patterns you'll meet in production. Pair it with the official
-[Kubernetes documentation](https://kubernetes.io/docs/home/).
+To try an unreleased engine, run `npm pack` in your `kube-engine` checkout and then
+`npm install <path to the .tgz>` here. Do not commit that change. `npm link` does not work, because
+Turbopack does not follow a symlink outside the project.
+
+Commands that belong to the game (`help`, `hint`, `ls`, `cat`, `view` and `clear`) live in
+[src/store/gameStore.ts](src/store/gameStore.ts), not in the engine.
 
 ## Licence
 

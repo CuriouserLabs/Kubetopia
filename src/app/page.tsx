@@ -1,16 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import enginePkg from "@curiouserlabs/kube-engine/package.json";
 import AuthButton from "@/components/ui/AuthButton";
 import TrackProgressBadge from "@/components/TrackProgressBadge";
 import { TRACKS } from "@/lib/levels";
 
 export const metadata: Metadata = {
-  title: "Kubetopia — learn Kubernetes by saving a tiny 3D world",
+  title: "Kubetopia: learn Kubernetes by saving a tiny 3D town",
   alternates: { canonical: "/" },
 };
 
 const BLOG_URL = "https://geethsandaru.com/blogs/kubetopia-kubernetes-simulation-engine";
 const BLOG_TITLE = "Simulating Kubernetes From Scratch: Inside Kubetopia’s Cluster Engine";
+
+const ENGINE_NPM_URL = `https://www.npmjs.com/package/${enginePkg.name}`;
+const ENGINE_REPO_URL = "https://github.com/CuriouserLabs/kube-engine";
 
 const jsonLd = {
   "@context": "https://schema.org",
@@ -18,11 +22,11 @@ const jsonLd = {
   name: "Kubetopia",
   url: "https://play.kubequest.org",
   description:
-    "An animated, browser-based Kubernetes simulator game. Pick your path — cluster admin (CKA-style city campaign) or app developer (CKAD-style hospital campaign) — and practice kubectl debugging, node failures, rollbacks, YAML, ConfigMaps, Secrets and readiness probes across story-driven missions.",
+    "An animated, browser-based Kubernetes simulator game. Pick your path, cluster admin (CKA-style city campaign) or app developer (CKAD-style hospital campaign), and practice kubectl debugging, node failures, rollbacks, YAML, ConfigMaps, Secrets and readiness probes across story-driven missions.",
   genre: ["Educational", "Simulation"],
   gamePlatform: "Web browser",
   applicationCategory: "EducationalApplication",
-  operatingSystem: "Any (WebGL browser)",
+  operatingSystem: "Any (modern web browser)",
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
   educationalUse: "Kubernetes administration and application development practice",
   isPartOf: { "@type": "WebSite", name: "KubeQuest", url: "https://kubequest.org" },
@@ -38,7 +42,7 @@ const ROADMAP = [
   {
     icon: "🎲",
     name: "Challenge Mode",
-    text: "“Surprise me” — seeded random incidents you can't memorize, in three difficulty tiers.",
+    text: "“Surprise me”: seeded random incidents you can't memorize, in three difficulty tiers.",
   },
   {
     icon: "🌅",
@@ -48,7 +52,7 @@ const ROADMAP = [
   {
     icon: "🌩️",
     name: "The Living City",
-    text: "Sign in, walk the plaza with other SREs — and when the storm hits, it hits everyone at once.",
+    text: "Sign in, walk the plaza with other SREs, and when the storm hits, it hits everyone at once.",
   },
   {
     icon: "🏝️",
@@ -65,6 +69,13 @@ const ENGINE_FIELDS = [
   { name: "kubectl", text: "a hand-written parser: get, describe, apply, rollout, drain…" },
 ];
 
+/** Body of the fake `npm view` printed on the engine package card. */
+const PACKAGE_EXPORTS = [
+  { name: "tick()", text: "moves the whole cluster one step forward" },
+  { name: "runKubectl()", text: "takes a kubectl command, returns what the console prints" },
+  { name: "applyYaml()", text: "applies manifests, with the API server's validation" },
+];
+
 export default function HomePage() {
   return (
     <main className="gamefront gate">
@@ -76,7 +87,7 @@ export default function HomePage() {
 
       <header className="gamefront__top">
         <span className="gate__brand">
-          {/* Kubetopia's own blue mark (same asset as the favicon) — keeps the
+          {/* Kubetopia's own blue mark (same asset as the favicon): keeps the
               brand consistent and distinct from KubeQuest's purple icon. */}
           {/* eslint-disable-next-line @next/next/no-img-element -- tiny static brand icon */}
           <img src="/icon.svg" alt="" className="gate__brand-icon" width={26} height={26} />
@@ -100,7 +111,8 @@ export default function HomePage() {
         </p>
         <p className="gate__sub">
           Real <code>kubectl</code> commands · real failure patterns · cartoon consequences.
-          No cluster, no sign-up — it all runs in your browser.
+          It all runs in your browser, as a live architecture diagram or a 3D town. The first mission
+          of each path needs no sign-in.
         </p>
         <a href="#paths" className="gate__cta">▾ Choose your path</a>
       </section>
@@ -128,13 +140,13 @@ export default function HomePage() {
           ))}
         </div>
         <p className="gate__paths-note">
-          Both paths share one town, one console and one save file — play them in any order.
+          Both paths share one town, one console and one save file. Play them in any order.
         </p>
       </section>
 
       <section className="gate__roadmap" aria-labelledby="roadmap-heading">
         <h2 id="roadmap-heading" className="gamefront__h2">The island keeps growing</h2>
-        <p className="gate__roadmap-note">From the roadmap — not playable yet, but the ferries are booked.</p>
+        <p className="gate__roadmap-note">From the roadmap: not playable yet, but the ferries are booked.</p>
         <div className="roadmap">
           {ROADMAP.map((r) => (
             <div key={r.name} className="roadmap__card">
@@ -149,14 +161,14 @@ export default function HomePage() {
       <section className="gate__engine" aria-labelledby="engine-heading">
         <h2 id="engine-heading" className="gamefront__h2">Under the hood</h2>
         <p className="gate__engine-note">
-          No cluster is hiding in a datacenter somewhere — every node, pod and error message is simulated.
+          No cluster is hiding in a datacenter somewhere: every node, pod and error message is simulated.
         </p>
         <a className="engine-card" href={BLOG_URL} rel="noopener noreferrer" target="_blank">
           <span className="engine-card__bar" aria-hidden>
             <span className="terminal__dot" style={{ background: "#f87171" }} />
             <span className="terminal__dot" style={{ background: "#fbbf24" }} />
             <span className="terminal__dot" style={{ background: "#34d399" }} />
-            <span className="terminal__title">kubetopia — engine internals</span>
+            <span className="terminal__title">kubetopia: engine internals</span>
           </span>
           <span className="engine-card__body">
             <span className="engine-card__line engine-card__line--cmd">$ kubectl explain kubetopia.engine</span>
@@ -164,7 +176,7 @@ export default function HomePage() {
             <span className="engine-card__line engine-card__line--meta">VERSION:  kubetopia/v1</span>
             <span className="engine-card__line engine-card__line--desc">
               There is no Kubernetes behind this game. The control loop, the scheduler, the pod
-              lifecycle and the console are all hand-written TypeScript — one tick a second, forever
+              lifecycle and the console are all hand-written TypeScript: one tick a second, forever
               nudging the cluster from what it is toward what you asked for.
             </span>
             <span className="engine-card__line engine-card__line--meta">FIELDS:</span>
@@ -181,6 +193,41 @@ export default function HomePage() {
             <span className="engine-card__host">geethsandaru.com · 15 min ↗</span>
           </span>
         </a>
+        <a className="engine-card" href={ENGINE_NPM_URL} rel="noopener noreferrer" target="_blank">
+          <span className="engine-card__bar" aria-hidden>
+            <span className="terminal__dot" style={{ background: "#f87171" }} />
+            <span className="terminal__dot" style={{ background: "#fbbf24" }} />
+            <span className="terminal__dot" style={{ background: "#34d399" }} />
+            <span className="terminal__title">kube-engine: npm package</span>
+          </span>
+          <span className="engine-card__body">
+            <span className="engine-card__line engine-card__line--cmd">$ npm view {enginePkg.name}</span>
+            <span className="engine-card__line engine-card__line--meta">
+              {enginePkg.name}@{enginePkg.version} | {enginePkg.license} | deps: {Object.keys(enginePkg.dependencies).length}
+            </span>
+            <span className="engine-card__line engine-card__line--desc">
+              Take the engine home. The simulator behind this game is an open-source npm package, so you
+              can run the same cluster in your own project: plain TypeScript for browsers and Node, with
+              no framework and no network.
+            </span>
+            <span className="engine-card__line engine-card__line--meta">EXPORTS:</span>
+            {PACKAGE_EXPORTS.map((f) => (
+              <span key={f.name} className="engine-card__field">
+                <span className="engine-card__field-name">{f.name}</span>
+                <span className="engine-card__field-text">{f.text}</span>
+              </span>
+            ))}
+          </span>
+          <span className="engine-card__foot">
+            <span className="engine-card__prompt">$</span>
+            <span className="engine-card__cta">npm install {enginePkg.name}</span>
+            <span className="engine-card__host">npmjs.com ↗</span>
+          </span>
+        </a>
+        <p className="gate__engine-source">
+          Want to read the code or add a command? The engine lives in{" "}
+          <a href={ENGINE_REPO_URL} rel="noopener noreferrer" target="_blank">CuriouserLabs/kube-engine</a> on GitHub.
+        </p>
       </section>
 
       <section className="gate__guild">
@@ -190,7 +237,7 @@ export default function HomePage() {
             <p className="guild-sign__title">Questing toward the real CKA/CKAD?</p>
             <p className="guild-sign__text">
               The <a href="https://kubequest.org" rel="noopener noreferrer" target="_blank">KubeQuest guild hall</a>{" "}
-              builds your free study plan and tracks your progress — one sign-in works for both worlds.
+              builds your free study plan and tracks your progress. One sign-in works for both worlds.
             </p>
           </div>
         </div>
@@ -200,7 +247,7 @@ export default function HomePage() {
         <p>
           Kubetopia is a learning simulator: the cluster is simulated, the incidents are real-world
           patterns. Part of{" "}
-          <a href="https://kubequest.org" rel="noopener noreferrer" target="_blank">KubeQuest</a> — pairs well with the
+          <a href="https://kubequest.org" rel="noopener noreferrer" target="_blank">KubeQuest</a>. Pairs well with the
           official{" "}
           <a href="https://kubernetes.io/docs/home/" rel="noopener noreferrer" target="_blank">
             Kubernetes documentation

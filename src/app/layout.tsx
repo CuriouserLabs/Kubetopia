@@ -12,11 +12,11 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://play.kubequest.org
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: "Kubetopia — the animated Kubernetes simulator game",
+    default: "Kubetopia: the animated Kubernetes simulator game",
     template: "%s · Kubetopia",
   },
   description:
-    "Practice real Kubernetes administration in a cartoon 3D town. Debug CrashLoopBackOffs, drain failing nodes, roll back bad deploys, fix YAML manifests and survive cluster storms across an ever-growing set of story-driven missions — right in your browser. Part of KubeQuest.",
+    "Practice real Kubernetes administration in a cartoon 3D town. Debug CrashLoopBackOffs, drain failing nodes, roll back bad deploys, fix YAML manifests and survive cluster storms across an ever-growing set of story-driven missions, right in your browser. Part of KubeQuest.",
   keywords: [
     "Kubernetes simulator",
     "Kubernetes game",
@@ -43,7 +43,7 @@ export const metadata: Metadata = {
   },
   manifest: "/site.webmanifest",
   openGraph: {
-    title: "Kubetopia — the animated Kubernetes simulator game",
+    title: "Kubetopia: the animated Kubernetes simulator game",
     description:
       "Debug pods, drain nodes, fix YAML and survive cluster storms in a cartoon 3D town. Story-driven Kubernetes missions, in your browser.",
     url: SITE_URL,
@@ -56,13 +56,13 @@ export const metadata: Metadata = {
         width: 1200,
         height: 630,
         type: "image/jpeg",
-        alt: "Kubetopia — learn Kubernetes by saving a tiny 3D town",
+        alt: "Kubetopia: learn Kubernetes by saving a tiny 3D town",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Kubetopia — learn Kubernetes by saving a tiny 3D town",
+    title: "Kubetopia: learn Kubernetes by saving a tiny 3D town",
     description:
       "A game-like Kubernetes simulator: real kubectl commands, real failure scenarios, cartoon consequences. Part of KubeQuest.",
     images: [
@@ -70,7 +70,7 @@ export const metadata: Metadata = {
         url: "/og-image.jpg",
         width: 1200,
         height: 630,
-        alt: "Kubetopia — learn Kubernetes by saving a tiny 3D town",
+        alt: "Kubetopia: learn Kubernetes by saving a tiny 3D town",
       },
     ],
   },
