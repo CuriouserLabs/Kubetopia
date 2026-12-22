@@ -15,8 +15,8 @@ import {
 import { getLevel, levelsForTrack, TIME_BONUS_PER_TICK, trackOf } from "@/lib/levels";
 import { eventDue } from "@/lib/levels/helpers";
 import type { CommandEntry, LevelDef, SpeakerId } from "@/lib/levels/types";
-import { saveCloudProgress } from "@/lib/firebase/progress";
-import { recordCampaignRun } from "@/lib/online/campaignRuns";
+import { mergeProgress, syncCloudProgress } from "@/lib/firebase/progress";
+import { recordCampaignRun, updateCampaignStanding } from "@/lib/online/campaignRuns";
 import { parseViewCommand, useViewStore } from "./viewStore";
 
 /** The console's `help`: the engine's kubectl reference plus the game's own commands. */
@@ -132,7 +132,7 @@ export interface GameState {
 
   startLevel: (id: number) => void;
   stepTick: () => void;
-  /** Replace progress (used by cloud-sync after sign-in). */
+  /** Fold synced progress into the local save (never loses a newer local clear). */
   adoptProgress: (p: Progress) => void;
   runCommand: (raw: string) => void;
   applyEditor: (content: string) => void;
@@ -303,8 +303,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         [s.level.id]: (progress.cleanClears?.[s.level.id] ?? false) || s.hintsUsed === 0,
       };
       saveProgress(progress);
-      saveCloudProgress(progress); // no-op when signed out
-      // Track this attempt against the player's account + campaign leaderboard.
+      // Track this attempt against the player's account.
       recordCampaignRun({
         level: s.level,
         score,
@@ -312,8 +311,15 @@ export const useGameStore = create<GameState>((set, get) => ({
         timeTicks: cluster.tick,
         hintsUsed: s.hintsUsed,
         commandLog: s.commands,
-        progress,
       }); // no-op when signed out
+      // Sync first: the leaderboard standing must count the whole cloud save,
+      // not just what this browser knows. Resolves to null when signed out.
+      const track = trackOf(s.level);
+      void syncCloudProgress(progress).then((synced) => {
+        if (!synced) return;
+        get().adoptProgress(synced);
+        updateCampaignStanding(track, synced);
+      });
     }
 
     set({
@@ -452,8 +458,9 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   adoptProgress: (p) => {
-    saveProgress(p);
-    set({ progress: p });
+    const progress = mergeProgress(get().progress, p);
+    saveProgress(progress);
+    set({ progress });
   },
 
   dismissDialog: () => {

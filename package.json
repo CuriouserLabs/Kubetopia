@@ -11,7 +11,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx tests/missions.test.ts && tsx tests/diagram.test.ts && tsx tests/activity.test.ts && tsx tests/inspect.test.ts && tsx tests/view.test.ts && tsx tests/outro.test.ts && tsx tests/leaderboard.test.ts"
+    "test": "tsx tests/missions.test.ts && tsx tests/diagram.test.ts && tsx tests/activity.test.ts && tsx tests/inspect.test.ts && tsx tests/view.test.ts && tsx tests/outro.test.ts && tsx tests/leaderboard.test.ts && tsx tests/cloudSave.test.ts"
   },
   "dependencies": {
     "@curiouserlabs/kube-engine": "0.1.1",

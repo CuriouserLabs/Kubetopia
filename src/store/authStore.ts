@@ -8,7 +8,7 @@ import {
   type User,
 } from "firebase/auth";
 import { getFirebaseAuth, googleProvider } from "@/lib/firebase/client";
-import { loadCloudProgress, mergeProgress, saveCloudProgress } from "@/lib/firebase/progress";
+import { syncCloudProgress } from "@/lib/firebase/progress";
 import { useGameStore } from "./gameStore";
 
 interface AuthState {
@@ -43,11 +43,8 @@ export const useAuthStore = create<AuthState>((set) => ({
         set({ user, loading: false });
         if (user) {
           // Two-way sync: keep the best of local and cloud progress.
-          const local = useGameStore.getState().progress;
-          const cloud = await loadCloudProgress(user.uid);
-          const merged = cloud ? mergeProgress(local, cloud) : local;
-          useGameStore.getState().adoptProgress(merged);
-          saveCloudProgress(merged);
+          const synced = await syncCloudProgress(useGameStore.getState().progress);
+          if (synced) useGameStore.getState().adoptProgress(synced);
         }
       },
       () => set({ loading: false, error: "Could not determine sign-in state." })

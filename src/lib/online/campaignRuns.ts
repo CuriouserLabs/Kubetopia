@@ -7,7 +7,7 @@ import {
 } from "firebase/firestore";
 import { getDb, getFirebaseAuth } from "@/lib/firebase/client";
 import { missionNumber, trackOf } from "@/lib/levels";
-import type { LevelDef } from "@/lib/levels/types";
+import type { LevelDef, TrackId } from "@/lib/levels/types";
 import type { Progress } from "@/store/gameStore";
 import { campaignBoardId, campaignStanding, LEADERBOARDS_COLLECTION } from "./leaderboard";
 import type { CampaignRun, LeaderboardEntry, LoggedCommand } from "./types";
@@ -28,27 +28,23 @@ export interface CampaignRunInput {
   timeTicks: number;
   hintsUsed: number;
   commandLog: LoggedCommand[];
-  /** The player's progress AFTER this mission was folded in. */
-  progress: Progress;
 }
 
 /**
- * Fire-and-forget: record a completed campaign mission and refresh the
- * player's leaderboard standing. No-op when signed out (the first mission is
- * playable without an account and simply isn't tracked) or when Firestore is
- * unreachable — local progress is already saved by the caller.
+ * Fire-and-forget: append a completed campaign mission to the player's run
+ * history. No-op when signed out (the first mission is playable without an
+ * account and simply isn't tracked) or when Firestore is unreachable — local
+ * progress is already saved by the caller.
  */
 export function recordCampaignRun(input: CampaignRunInput): void {
   const uid = getFirebaseAuth()?.currentUser?.uid;
-  const user = getFirebaseAuth()?.currentUser;
   const db = getDb();
-  if (!db || !uid || !user) return;
+  if (!db || !uid) return;
 
-  const { level, score, stars, timeTicks, hintsUsed, commandLog, progress } = input;
-  const track = trackOf(level);
+  const { level, score, stars, timeTicks, hintsUsed, commandLog } = input;
 
   const run: CampaignRun & { completedAt: unknown } = {
-    track,
+    track: trackOf(level),
     levelId: level.id,
     levelSlug: level.slug,
     missionNumber: missionNumber(level),
@@ -61,15 +57,24 @@ export function recordCampaignRun(input: CampaignRunInput): void {
     completedAt: serverTimestamp(),
   };
 
-  // 1) Append the immutable run to the player's history.
   addDoc(collection(db, RUNS_COLLECTION, uid, "runs"), run).catch(() => {
     /* offline or rules missing — local progress still saved */
   });
+}
 
-  // 2) Recompute and upsert the player's leaderboard standing for this track.
+/**
+ * Fire-and-forget: recompute and upsert the signed-in player's leaderboard
+ * standing for a track. `progress` must already include the cloud save (see
+ * `syncCloudProgress`), or a browser that never loaded it would lower the entry.
+ */
+export function updateCampaignStanding(track: TrackId, progress: Progress): void {
+  const user = getFirebaseAuth()?.currentUser;
+  const db = getDb();
+  if (!db || !user) return;
+
   const standing = campaignStanding(track, progress);
   const entry: LeaderboardEntry & { updatedAt: unknown } = {
-    uid,
+    uid: user.uid,
     // Shaped to pass the rules: 1–60 characters, Google profile images only.
     displayName: entryDisplayName(user.displayName),
     photoURL: entryPhotoURL(user.photoURL),
@@ -78,7 +83,7 @@ export function recordCampaignRun(input: CampaignRunInput): void {
     updatedAt: serverTimestamp(),
   };
   setDoc(
-    doc(db, LEADERBOARDS_COLLECTION, campaignBoardId(track), "entries", uid),
+    doc(db, LEADERBOARDS_COLLECTION, campaignBoardId(track), "entries", user.uid),
     entry,
     { merge: true }
   ).catch(() => {
